@@ -21,7 +21,7 @@ jobs:
       - run: npm install --global npm@11.19.0
       - run: npm ci
       - run: npm run build
-      - run: xvfb-run -a npm run test:e2e
+      - run: xvfb-run -a -s "-screen 0 1920x1200x24" npm run test:e2e
         env:
           LOOM_E2E_NO_SANDBOX: '1'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
