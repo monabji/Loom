@@ -7,7 +7,7 @@
 
 <p align="center">A LaTeX research workspace with agents, references, PDF preview and Git.</p>
 
-![Loom workspace showing a LaTeX source file, assistant composer, and compiled PDF preview](docs/assets/workspace.png)
+![Loom workspace showing TikZ source, a compiled PDF with a diagram, formula, line chart, heatmap and bar chart, and the assistant composer](docs/assets/workspace.png)
 
 Loom is a desktop editor for LaTeX papers. Your manuscript stays an ordinary folder of `.tex`, `.bib` and asset files. Loom adds a local PDF build, reference search, Git review, version control and AI agents on top of that folder. You do not need an account, and Loom does not upload project data on its own.
 
@@ -33,6 +33,23 @@ Git review shows working-tree and staged changes, a line diff and commit control
 Reference search queries arXiv or the project bibliography, reports the available evidence, and inserts a citation into the source.
 
 ![Reference search showing arXiv results, an abstract and citation controls](docs/assets/reference-search.png)
+
+## Keyboard shortcuts
+
+| Shortcut             | Action                    |
+| -------------------- | ------------------------- |
+| `Ctrl/Cmd+K`         | Command palette           |
+| `Ctrl/Cmd+P`         | Quick-open a file         |
+| `Ctrl/Cmd+S`         | Save the current file     |
+| `Ctrl/Cmd+W`         | Close the current tab     |
+| `Ctrl/Cmd+B`         | Toggle the sidebar        |
+| `Ctrl/Cmd+O`         | Project library           |
+| `Ctrl/Cmd+Shift+G`   | Review Git changes        |
+| `Ctrl/Cmd+Shift+N`   | New agent conversation    |
+| `Ctrl/Cmd+Alt+1/2/3` | Source, PDF or split view |
+| `F6` / `Shift+F6`    | Move focus between panels |
+| `Ctrl+Tab`           | Next open file            |
+| `?`                  | Shortcut sheet            |
 
 ## Latest updates
 
@@ -93,23 +110,6 @@ npm run setup:latex
 ```
 
 The script installs TinyTeX and TexLab under your home directory and leaves existing installations alone. Read [scripts/setup-latex.mjs](scripts/setup-latex.mjs) before running it.
-
-## Keyboard shortcuts
-
-| Shortcut             | Action                    |
-| -------------------- | ------------------------- |
-| `Ctrl/Cmd+K`         | Command palette           |
-| `Ctrl/Cmd+P`         | Quick-open a file         |
-| `Ctrl/Cmd+S`         | Save the current file     |
-| `Ctrl/Cmd+W`         | Close the current tab     |
-| `Ctrl/Cmd+B`         | Toggle the sidebar        |
-| `Ctrl/Cmd+O`         | Project library           |
-| `Ctrl/Cmd+Shift+G`   | Review Git changes        |
-| `Ctrl/Cmd+Shift+N`   | New agent conversation    |
-| `Ctrl/Cmd+Alt+1/2/3` | Source, PDF or split view |
-| `F6` / `Shift+F6`    | Move focus between panels |
-| `Ctrl+Tab`           | Next open file            |
-| `?`                  | Shortcut sheet            |
 
 ## Development
 
