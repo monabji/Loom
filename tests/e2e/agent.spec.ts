@@ -63,6 +63,10 @@ async function dimensions(width: number, height: number) {
     },
     { width, height },
   );
+  // Electron on a bare X server can retain a 27px frame inset even after
+  // setSize. Emulate the viewport last so the renderer still exercises the
+  // exact layout dimensions asserted below.
+  await page.setViewportSize({ width, height });
   await expect
     .poll(() => page.evaluate(() => ({ width: innerWidth, height: innerHeight })))
     .toEqual({ width, height });
