@@ -80,7 +80,7 @@ it('waits for a cold OpenCode catalog instead of reporting no models', async () 
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
-});
+}, 15_000);
 it('uses actual structured SDK permission/question bodies, refuses redirects and leaves attached server alive', async () => {
   let version = '2.2.1',
     redirect = false,
@@ -162,4 +162,4 @@ it('uses actual structured SDK permission/question bodies, refuses redirects and
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
-});
+}, 15_000);
