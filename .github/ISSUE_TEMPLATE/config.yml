@@ -1,5 +1,11 @@
-blank_issues_enabled: true
+blank_issues_enabled: false
 contact_links:
-  - name: Security vulnerability
-    url: https://github.com/monabji/loom/security/policy
-    about: Follow the security policy instead of posting sensitive details publicly.
+  - name: Questions and workflow help
+    url: https://github.com/monabji/Loom/discussions
+    about: Ask for setup help or discuss an idea before opening an issue.
+  - name: Security report
+    url: https://github.com/monabji/Loom/security/advisories/new
+    about: Report a vulnerability privately. Do not open a public issue.
+  - name: Contribution guide
+    url: https://github.com/monabji/Loom/blob/main/CONTRIBUTING.md
+    about: Read the development setup and pull request flow.
