@@ -1,3 +1,4 @@
+import { chromiumSandbox } from './helpers/sandbox';
 import { defaultBuildSettings, type BuildState } from '../../src/contracts/latex';
 import { resumeFromLibrary } from './helpers/project-library';
 import { execFile } from 'node:child_process';
@@ -22,7 +23,7 @@ async function launch() {
       `--user-data-dir=${join(directory, 'data')}`,
     ],
     env,
-    chromiumSandbox: true,
+    chromiumSandbox,
   });
   page = await app.firstWindow();
   await page.waitForLoadState('domcontentloaded');

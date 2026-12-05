@@ -1,3 +1,4 @@
+import { chromiumSandbox } from './helpers/sandbox';
 import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
@@ -94,7 +95,7 @@ test.beforeEach(async ({}, testInfo) => {
   app = await _electron.launch({
     args: [resolve('out/main/index.js'), `--user-data-dir=${join(dir, 'data')}`],
     env,
-    chromiumSandbox: true,
+    chromiumSandbox,
   });
   page = await app.firstWindow();
   await page.waitForLoadState('domcontentloaded');

@@ -1,3 +1,4 @@
+import { chromiumSandbox } from './helpers/sandbox';
 import { resumeFromLibrary } from './helpers/project-library';
 import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
@@ -55,7 +56,7 @@ async function launchDesktop(): Promise<void> {
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.ELECTRON_RENDERER_URL;
   desktop = await _electron.launch({
-    chromiumSandbox: true,
+    chromiumSandbox,
     args: [resolve('out/main/index.js'), `--user-data-dir=${userData}`],
     env,
     timeout: 20_000,

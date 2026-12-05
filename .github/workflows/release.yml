@@ -20,14 +20,10 @@ jobs:
           cache: npm
       - run: npm install --global npm@11.19.0
       - run: npm ci
-      - name: Prepare Electron sandbox
-        run: |
-          if [ -f node_modules/electron/dist/chrome-sandbox ]; then
-            sudo chown root:root node_modules/electron/dist/chrome-sandbox
-            sudo chmod 4755 node_modules/electron/dist/chrome-sandbox
-          fi
       - run: npm run build
       - run: xvfb-run -a npm run test:e2e
+        env:
+          LOOM_E2E_NO_SANDBOX: '1'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: failure() || cancelled()
         with:
