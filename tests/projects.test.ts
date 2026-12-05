@@ -512,6 +512,16 @@ describe('ordinary projects and persistence', () => {
     expect(await readFile(join(dir, 'imported/figures/a.bin'))).toEqual(Buffer.from([0, 1]));
     await writeFile(join(dir, 'bad.zip'), zipSync({ '../escape': strToU8('bad') }));
     await expect(service.importZip(join(dir, 'bad.zip'), join(dir, 'bad'))).rejects.toThrow();
+    await writeFile(
+      join(dir, 'git.zip'),
+      zipSync({
+        'main.tex': strToU8('\\documentclass{article}'),
+        '.git/hooks/pre-commit': strToU8('#!/bin/sh\nexit 0'),
+      }),
+    );
+    await expect(service.importZip(join(dir, 'git.zip'), join(dir, 'git'))).rejects.toThrow(
+      'repository metadata',
+    );
     await service.importFolder(root, join(dir, 'copied'));
     expect(await readFile(join(root, 'main.tex'), 'utf8')).toBe('alpha\nbeta\ngamma\n');
   });

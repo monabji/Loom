@@ -1,0 +1,18 @@
+cff-version: 1.2.0
+message: 'Cite Loom by its repository URL and version when it supports your research.'
+title: Loom
+abstract: 'A local-first LaTeX research workspace with AI agents, reference search, PDF preview, Git review and version history.'
+authors:
+  - name: 'Loom contributors'
+type: software
+license: MIT
+repository-code: 'https://github.com/monabji/Loom'
+url: 'https://github.com/monabji/Loom'
+version: 0.2.0
+date-released: '2026-12-05'
+keywords:
+  - latex
+  - research
+  - writing
+  - electron
+  - ai-agents

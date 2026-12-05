@@ -7,12 +7,7 @@ import {
   nativeSessionKey,
   type ConversationRef,
 } from './conversations';
-import {
-  agentSettingsSchema,
-  defaultAgentSettings,
-  type AgentSettings,
-  harnessSchema,
-} from '../../contracts/agent';
+import { defaultAgentSettings, harnessSchema } from '../../contracts/agent';
 import type { AgentCommand, AgentState, HarnessKind } from '../../contracts/agent';
 import { ProjectService } from '../project/projects';
 import { BuildService } from '../latex/builds';
@@ -23,7 +18,7 @@ import { CodexAdapter } from './codex';
 import { AgentTools } from './tools';
 import { imageMime } from '../../domain/images';
 import { pdfMime } from '../../domain/attachments';
-import { hasUnreviewedSource, isSourceSaved } from '../../domain/projectState';
+import { isSourceSaved } from '../../domain/projectState';
 import { validateImage } from './images';
 import { AgentRequestError } from './request-error';
 import { diagnosticContext } from './diagnostic-context';
@@ -228,11 +223,13 @@ export class AgentService {
     this.connections.clear();
   }
   private async bind(projectId: string) {
+    // The common path is a status poll for the already-bound project. Avoid a
+    // full-project hash/copy before this inexpensive identity check.
+    if (this.projectId === projectId) return;
     await this.projects.run(async () => {
       await this.projects.current();
-      this.projects.buildContext(projectId);
+      this.projects.assertProject(projectId);
     });
-    if (this.projectId === projectId) return;
     if (this.active()) throw new Error('Stop the current agent request before changing papers.');
     await this.disconnectAll();
     const raw = JSON.parse(
@@ -247,6 +244,15 @@ export class AgentService {
       );
     }
     await this.changes.bind(projectId);
+    // An attached external server may not exist after a reboot. Convert its
+    // interrupted turn into reviewable changes so the paper is never locked.
+    if (this.changes.unsettledExternal()) {
+      try {
+        await this.projects.run(() => this.changes.settleExternal());
+      } catch {
+        this.changes.abandonExternal();
+      }
+    }
     this.projectId = projectId;
     this.persisted = '';
     this.sessions = stored.sessions;
@@ -640,6 +646,7 @@ export class AgentService {
           throw new Error('Stop or recover the current request before deleting a conversation.');
         if (!this.sessions.some((ref) => ref.id === command.sessionId))
           throw new Error('This conversation is no longer available.');
+        await this.changes.removeSession(command.sessionId);
         this.sessions = this.sessions.filter((ref) => ref.id !== command.sessionId);
         if (s.sessionId === command.sessionId) {
           s.sessionId = null;

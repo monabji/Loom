@@ -17,10 +17,25 @@ import {
   sourceExportResultSchema,
 } from '../contracts/git';
 import {
+  historyCommandSchema,
+  historyResultSchema,
+  type HistoryCommand,
+  type HistoryResult,
+} from '../contracts/history';
+import {
+  updateCommandSchema,
+  updateResultSchema,
+  type UpdateCommand,
+  type UpdateResult,
+  type UpdateState,
+  updateStateSchema,
+} from '../contracts/update';
+import {
   channels,
   attachmentChoiceSchema,
   attachmentResultSchema,
   failure,
+  projectChangedSchema,
   serviceEventSchema,
   statusResultSchema,
   type LoomDesktop,
@@ -180,6 +195,62 @@ const desktop: LoomDesktop = {
       return failure('SERVICE_UNAVAILABLE', 'The file dialog is unavailable. Try again.');
     }
   },
+  history: async (command: HistoryCommand): Promise<HistoryResult> => {
+    const input = historyCommandSchema.safeParse(command);
+    if (!input.success)
+      return {
+        ok: false,
+        error: {
+          code: 'INVALID_REQUEST',
+          message: 'Invalid version history request.',
+          retryable: false,
+        },
+      };
+    try {
+      return historyResultSchema.parse(await ipcRenderer.invoke(channels.history, input.data));
+    } catch {
+      return {
+        ok: false,
+        error: {
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'Version history is unavailable. Reopen the project and retry.',
+          retryable: true,
+        },
+      };
+    }
+  },
+  update: async (command: UpdateCommand): Promise<UpdateResult> => {
+    const input = updateCommandSchema.safeParse(command);
+    if (!input.success)
+      return {
+        ok: false,
+        error: {
+          code: 'INVALID_REQUEST',
+          message: 'Invalid update request.',
+          retryable: false,
+        },
+      };
+    try {
+      return updateResultSchema.parse(await ipcRenderer.invoke(channels.update, input.data));
+    } catch {
+      return {
+        ok: false,
+        error: {
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'The update service is unavailable. Retry.',
+          retryable: true,
+        },
+      };
+    }
+  },
+  onUpdateEvent: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: unknown): void => {
+      const state = updateStateSchema.safeParse(payload);
+      if (state.success) listener(state.data as UpdateState);
+    };
+    ipcRenderer.on(channels.updateEvent, handler);
+    return () => ipcRenderer.removeListener(channels.updateEvent, handler);
+  },
   project: async (command: ProjectCommand) => {
     const input = projectCommandSchema.safeParse(command);
     if (!input.success) return failure('INVALID_REQUEST', 'Invalid project command.', false);
@@ -213,6 +284,17 @@ const desktop: LoomDesktop = {
     };
     ipcRenderer.on(channels.event, handler);
     return () => ipcRenderer.removeListener(channels.event, handler);
+  },
+  openDiagnostics: async () => {
+    await ipcRenderer.invoke(channels.openDiagnostics, {});
+  },
+  onProjectChanged: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: unknown): void => {
+      const event = projectChangedSchema.safeParse(payload);
+      if (event.success) listener(event.data);
+    };
+    ipcRenderer.on(channels.projectChanged, handler);
+    return () => ipcRenderer.removeListener(channels.projectChanged, handler);
   },
 };
 contextBridge.exposeInMainWorld('loom', desktop);

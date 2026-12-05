@@ -25,7 +25,12 @@ export const projectCommandSchema = z.discriminatedUnion('type', [
       update: z.array(z.number().int().min(0).max(255)).max(32_000_000),
     })
     .strict(),
-  z.object({ type: z.literal('refresh') }).strict(),
+  z
+    .object({
+      type: z.literal('refresh'),
+      knownRevision: z.string().max(128).optional(),
+    })
+    .strict(),
   z.object({ type: z.literal('load'), fileId: id }).strict(),
   z.object({ type: z.literal('search'), query: z.string().max(500) }).strict(),
   z.object({ type: z.literal('create'), path: relativePath }).strict(),
@@ -101,6 +106,7 @@ export const projectSnapshotSchema = z
     files: z.array(projectFileSchema),
     preferences: z.string().nullable(),
     sourceRevision: z.string().optional(),
+    workspaceRevision: z.string().optional(),
     matches: z.array(id).optional(),
     hits: z.array(searchHitSchema).max(200).optional(),
     imagePreview: z

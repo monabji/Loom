@@ -907,3 +907,22 @@ dialog:has(.agent-connections) .modal-body {
   font-size: 11px;
   line-height: 1.5;
 }
+
+.agent-connect-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 8px;
+  padding: 9px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.agent-connect-prompt .secondary-button {
+  flex: none;
+  padding: 5px 10px;
+  font-size: 12px;
+}

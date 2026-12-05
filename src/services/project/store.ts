@@ -50,26 +50,71 @@ export class MetadataStore {
     const rows = this.db
       .prepare('SELECT id,path,content FROM file_index WHERE project=?')
       .all(project) as Array<{ id: string; path: string; content: string }>;
+    const existing = new Map(rows.map((row) => [row.id, row]));
     const desired = new Map(files.map((file) => [file.id, file]));
-    if (
-      rows.length === files.length &&
-      rows.every((row) => {
-        const file = desired.get(row.id);
-        return file?.path === row.path && file.content === row.content;
-      })
-    )
-      return;
+    // Diff first: a single checklist file edit must not rewrite every document
+    // in the search index. Deletes and upserts touch only changed rows.
+    const removed: string[] = [];
+    for (const row of rows) {
+      const file = desired.get(row.id);
+      if (!file || file.path !== row.path || file.content !== row.content) removed.push(row.id);
+    }
+    const changed = files.filter((file) => {
+      const row = existing.get(file.id);
+      return !row || row.path !== file.path || row.content !== file.content;
+    });
+    if (!removed.length && !changed.length) return;
     this.db.exec('BEGIN');
     try {
-      this.db.prepare('DELETE FROM file_index WHERE project=?').run(project);
-      const insert = this.db.prepare('INSERT INTO file_index VALUES (?,?,?,?)');
-      for (const f of files) insert.run(project, f.id, f.path, f.content);
+      const remove = this.db.prepare('DELETE FROM file_index WHERE project=? AND id=?');
+      for (const id of removed) remove.run(project, id);
+      const upsert = this.db.prepare(
+        'INSERT INTO file_index (project,id,path,content) VALUES (?,?,?,?) ON CONFLICT(project,id) DO UPDATE SET path=excluded.path,content=excluded.content',
+      );
+      for (const file of changed) upsert.run(project, file.id, file.path, file.content);
       this.db.exec('COMMIT');
     } catch (e) {
       this.db.exec('ROLLBACK');
       throw e;
     }
   }
+  /** Upsert only the supplied rows; used by the live edit path. */
+  indexFiles(project: string, files: Array<{ id: string; path: string; content: string }>): void {
+    if (!files.length) return;
+    this.db.exec('BEGIN');
+    try {
+      const upsert = this.db.prepare(
+        'INSERT INTO file_index (project,id,path,content) VALUES (?,?,?,?) ON CONFLICT(project,id) DO UPDATE SET path=excluded.path,content=excluded.content',
+      );
+      for (const file of files) upsert.run(project, file.id, file.path, file.content);
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+
+  removeIndexFiles(project: string, ids: string[]): void {
+    if (!ids.length) return;
+    this.db.exec('BEGIN');
+    try {
+      const remove = this.db.prepare('DELETE FROM file_index WHERE project=? AND id=?');
+      for (const id of ids) remove.run(project, id);
+      this.db.exec('COMMIT');
+    } catch (e) {
+      this.db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+
+  indexCount(project: string): number {
+    return (
+      this.db.prepare('SELECT COUNT(*) AS n FROM file_index WHERE project=?').get(project) as {
+        n: number;
+      }
+    ).n;
+  }
+
   /** Includes direct same-connection writes, so a cleared derived index is repaired. */
   changeCount(): number {
     return (this.db.prepare('SELECT total_changes() AS n').get() as { n: number }).n;
@@ -100,6 +145,22 @@ export class MetadataStore {
           approximate: filename.approximate,
           score: filename.score,
         });
+      let newlines: number[] | undefined;
+      const lineAt = (offset: number) => {
+        if (!newlines) {
+          newlines = [];
+          for (let i = 0; i < row.content.length; i++)
+            if (row.content.charCodeAt(i) === 10) newlines.push(i);
+        }
+        let low = 0;
+        let high = newlines.length;
+        while (low < high) {
+          const middle = (low + high) >> 1;
+          if (newlines[middle] < offset) low = middle + 1;
+          else high = middle;
+        }
+        return low + 1;
+      };
       for (const match of textMatches(row.content, query)) {
         const lineStart = row.content.lastIndexOf('\n', match.from - 1) + 1;
         const from = Math.max(lineStart, match.from - 60);
@@ -111,7 +172,7 @@ export class MetadataStore {
           fileId: row.id,
           path: row.path,
           kind: 'content',
-          line: row.content.slice(0, match.from).split('\n').length,
+          line: lineAt(match.from),
           offset: match.from,
           length: match.to - match.from,
           snippet: prefix + row.content.slice(from, to) + suffix,
@@ -126,12 +187,10 @@ export class MetadataStore {
           score: match.score,
         });
       }
-      // Retain globally best results, so a late exact match beats early approximate matches.
-      result.sort(
-        (a, b) => a.score - b.score || a.path.localeCompare(b.path) || a.offset - b.offset,
-      );
-      if (result.length > 200) result.length = 200;
     }
+    // Sort once after every file has contributed, not once per row.
+    result.sort((a, b) => a.score - b.score || a.path.localeCompare(b.path) || a.offset - b.offset);
+    if (result.length > 200) result.length = 200;
     return result.map(({ score: _score, ...hit }) => hit);
   }
   get(key: string): string | null {

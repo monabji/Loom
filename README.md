@@ -5,81 +5,132 @@
   </picture>
 </p>
 
-<p align="center"><strong></strong><br>An AI-native LaTeX editor for research.</p>
+<p align="center">A LaTeX research workspace with agents, references, PDF preview and Git.</p>
 
 ![Loom workspace showing a LaTeX source file, assistant composer, and compiled PDF preview](docs/assets/workspace.png)
 
-Loom brings your manuscript, references, PDF preview, and AI agents into one desktop workspace. Make beautiful documents : Write in LaTeX, find and cite research, and work with agents that understand the project around them.
+Loom is a desktop editor for LaTeX papers. Your manuscript stays an ordinary folder of `.tex`, `.bib` and asset files. Loom adds a local PDF build, reference search, Git review, version history and AI agents around that folder. You do not need an account, and Loom does not upload project data on its own.
 
-Your paper lives in an ordinary folder of `.tex`, `.bib`, and asset files. Open it in Loom, use it with your existing tools, and collaborate through Git.
+Download the latest AppImage from [GitHub Releases](https://github.com/monabji/Loom/releases/latest). Linux x86_64 is the tested platform. Windows and macOS have not been validated on clean hardware.
 
-## What you can do with Loom :
+## What Loom does
 
-- **Bring your agents:** Connect OpenCode or Codex (for now) and work with the models available through each harness. Agents use their own authentication, permissions, and tooling, so you can keep the workflows you've already set up.
-- **One project, multiple agents:** Connect agents to the same paper and switch between them as you work. Recent conversation context carries across when you switch; Loom runs one agent request at a time per project.
-- **Turn errors into context:** Ask an agent to help fix a build error and Loom can include relevant diagnostics and source context with your request.
-- **Find research and cite it:** Search arXiv, your local bibliography, and an enabled local Zotero library. Insert citations into your paper and work with BibTeX files alongside your source.
-- **Write and see the result:** Edit multi-file projects, build PDFs locally with `latexmk`, and move between your source and the preview using SyncTeX.
-- **Collaborate with Git:** Review changes, stage and commit from Loom, or export your project as a portable source archive.
-- **Make the workspace yours:** Choose themes and customize the editor to suit how you work.
+- Edits multi-file LaTeX projects with tabs, quick open, a command palette and a source outline.
+- Builds PDFs locally with `latexmk` and moves between source and preview with SyncTeX.
+- Searches arXiv, the project bibliography and an optional local Zotero library. Inserts citations and edits BibTeX beside the paper.
+- Connects OpenCode or Codex with the models, authentication, tools and permissions configured in each harness.
+- Runs one agent turn at a time per project. Recent conversation context follows you when you switch agents.
+- Sends build diagnostics and the relevant source to an agent when you ask it to fix a build.
+- Reviews Git diffs, stages files, commits, resolves conflicts with a recovery copy and exports a portable source archive.
+- Records version history checkpoints after opening a project, autosaves, builds, agent turns and manual requests.
+- Checks GitHub Releases once a day from Settings. It shows release notes and download progress, then installs only after you confirm.
 
-Agents can write directly to project files according to the permissions selected in their native harness. Review their changes and output. Model availability, authentication, and remote processing depend on the agent and provider you choose.
+Agents write files according to their own permission settings. Review their changes before you commit.
 
-Loom is in early development. Its desktop build and packaging have been exercised on Linux x86_64; other platforms have not yet been validated.
+## Version history
 
-## Get started
+![Version history dialog showing checkpoints, changed files and a source diff](docs/assets/version-history.png)
+
+Loom stores checkpoints in `history/history.sqlite` under the application data directory, with file contents in content-addressed blobs. Each project keeps up to 100 checkpoints within a 512 MB budget. Selecting a checkpoint shows the files that changed and a line diff. Restore writes the files in that checkpoint and leaves newer files in place. Loom creates a pre-restore checkpoint first, so you can undo the restore.
+
+## Updates
+
+![Update center in Settings showing the current version and release controls](docs/assets/update-center.png)
+
+The AppImage build checks the latest GitHub release once a day in the background. Settings shows the current version, the latest release, release notes, download progress and any error. Loom never downloads or installs without an explicit action. After an install, the previous AppImage remains available to `electron-updater` for rollback.
+
+Updates are available only in a packaged AppImage on Linux. A source checkout reports that updates are unavailable.
+
+## Install
+
+### AppImage
+
+1. Download `Loom-<version>.AppImage` and `Loom-<version>.AppImage.sha256` from the [latest release](https://github.com/monabji/Loom/releases/latest).
+2. Verify the download.
+
+   ```sh
+   sha256sum -c Loom-<version>.AppImage.sha256
+   ```
+
+3. Make the file executable and run it.
+
+   ```sh
+   chmod +x Loom-<version>.AppImage
+   ./Loom-<version>.AppImage
+   ```
 
 ### Requirements
 
-- Linux x86_64 is the currently exercised target.
-- Node.js `^22.12.0`, `^24.0.0`, or `>=26.0.0`, with npm 11 or newer. The repository pins npm 11.19.0; CI uses Node.js 26.7.0 and npm 11.19.0.
-- Git for cloning and Loom's Git features.
-- A local LaTeX installation with `latexmk` and a supported engine (`pdflatex`, `xelatex`, or `lualatex`) to build PDFs. SyncTeX, BibTeX/Biber, and TexLab enable source navigation, bibliography, and language features respectively.
-- An optional OpenCode or Codex installation, authenticated separately and connected through **Agent connections**. Supported versions are OpenCode 1.19.x or 2.2.x and newer 2.x releases, and Codex 0.159.x.
+- Linux x86_64.
+- Node.js `^22.13.0`, `^24.0.0` or `>=26.0.0`, with npm 11 or newer. CI uses Node.js 26.7.0 and npm 11.19.0.
+- Git for the Git panel and source exports.
+- A LaTeX installation with `latexmk` and `pdflatex`, `xelatex` or `lualatex`. SyncTeX, BibTeX or Biber and TexLab enable navigation, bibliography and language features.
+- OpenCode 1.19.x, OpenCode 2.2.x or newer 2.x, or Codex 0.159.x for agent work. Each harness needs its own installation and authentication.
 
-### Run from source
+## Build from source
 
 ```sh
-git clone https://github.com/monabji/loom.git
-cd loom
+git clone https://github.com/monabji/Loom.git
+cd Loom
 npm ci
 npm run dev
 ```
 
-The development server uses `127.0.0.1:5173`. If the port is occupied, free it or change the renderer port in `electron.vite.config.ts`.
+The renderer development server uses `127.0.0.1:5173`. Choose **Create project**, **Open folder** or **Try a sample paper** to start.
 
-Choose **Create project**, **Open folder**, or **Try a sample paper** to start writing. For PDF features, install the LaTeX tools above or run the following on Linux x86_64:
+To install a user-local TeX toolchain on Linux x86_64:
 
 ```sh
 npm run setup:latex
 ```
 
-This downloads a user-local TinyTeX distribution and TexLab under your home directory while preserving existing installations. You can review [the setup script](scripts/setup-latex.mjs) before running it.
+The script installs TinyTeX and TexLab under your home directory and leaves existing installations alone. Read [scripts/setup-latex.mjs](scripts/setup-latex.mjs) before running it.
+
+## Keyboard shortcuts
+
+| Shortcut             | Action                    |
+| -------------------- | ------------------------- |
+| `Ctrl/Cmd+K`         | Command palette           |
+| `Ctrl/Cmd+P`         | Quick-open a file         |
+| `Ctrl/Cmd+S`         | Save the current file     |
+| `Ctrl/Cmd+W`         | Close the current tab     |
+| `Ctrl/Cmd+B`         | Toggle the sidebar        |
+| `Ctrl/Cmd+O`         | Project library           |
+| `Ctrl/Cmd+Shift+G`   | Review Git changes        |
+| `Ctrl/Cmd+Shift+N`   | New agent conversation    |
+| `Ctrl/Cmd+Alt+1/2/3` | Source, PDF or split view |
+| `F6` / `Shift+F6`    | Move focus between panels |
+| `Ctrl+Tab`           | Next open file            |
+| `?`                  | Shortcut sheet            |
 
 ## Development
 
 ```sh
-npm run check       # formatting, type checking, unit tests, and production build
-npm run test:e2e    # Electron tests; build first and use a graphical Linux session
-npm run package     # build an unpacked Linux application in release/linux-unpacked/
+npm run check       # formatting, type checks, unit tests and production build
+npm run test:e2e    # Electron tests, after a build, in a graphical Linux session
+npm run package     # unpacked Linux application in release/linux-unpacked
 ```
 
-Run `npm run build` before the desktop tests. Tests requiring a real TeX installation or an authenticated external provider are opt-in and skipped by default. [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, test options, and pull requests.
+Tests that need a real TeX installation or an authenticated provider are opt-in and skipped by default. [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, test switches and the pull request flow.
 
-| Path                          | What lives there                                                       |
-| ----------------------------- | ---------------------------------------------------------------------- |
-| `src/main`, `src/preload`     | Electron lifecycle and the renderer bridge                             |
-| `src/renderer`                | Workspace, editor, PDF, agent, and project UI                          |
-| `src/services`                | Project storage, builds, agent integration, Git, and research services |
-| `src/contracts`, `src/domain` | Validated contracts and shared domain logic                            |
-| `examples`                    | Synthetic LaTeX projects and fixtures                                  |
-| `tests`                       | Unit, integration, and Electron tests                                  |
-| `design/brand`                | Loom logo, icons, and font attribution                                 |
+| Path                          | Contents                                                   |
+| ----------------------------- | ---------------------------------------------------------- |
+| `src/main`, `src/preload`     | Electron lifecycle, native dialogs and the renderer bridge |
+| `src/renderer`                | Workspace, editor, PDF, agent, history and project UI      |
+| `src/services`                | Project storage, builds, agents, Git and research services |
+| `src/contracts`, `src/domain` | Validated IPC contracts and shared domain logic            |
+| `examples`                    | Synthetic LaTeX projects and fixtures                      |
+| `tests`                       | Unit, integration and Electron tests                       |
+| `design/brand`                | Loom logo, icons and font attribution                      |
+
+The process model, storage rules and performance checks are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/PERFORMANCE.md](docs/PERFORMANCE.md). Release gates and packaging notes are in [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Contributing
 
-Issues, documentation improvements, bug fixes, and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and follow the [Code of Conduct](CODE_OF_CONDUCT.md). To report a vulnerability, follow [SECURITY.md](SECURITY.md).
+Loom welcomes bug reports, documentation fixes, tests, accessibility work and code. Open contribution pull requests against `staging`; maintainers promote `staging` to `main` for a release. See [CONTRIBUTING.md](CONTRIBUTING.md), the [roadmap](ROADMAP.md) and the [code of conduct](CODE_OF_CONDUCT.md).
+
+Questions and early ideas belong in [GitHub Discussions](https://github.com/monabji/Loom/discussions). Report security problems through [SECURITY.md](SECURITY.md), not a public issue.
 
 ## License
 
-Loom's source code is available under the [MIT License](LICENSE). Third-party assets may have separate terms; see the [brand assets](design/brand/README.md), [bundled font license](design/brand/fonts/OFL.txt), and [provider mark attribution](src/renderer/ui/provider-assets/README.md).
+Loom's source code is available under the [MIT License](LICENSE). Third-party assets may use other terms. See the [brand assets](design/brand/README.md), the [bundled font license](design/brand/fonts/OFL.txt) and [provider mark attribution](src/renderer/ui/provider-assets/README.md).

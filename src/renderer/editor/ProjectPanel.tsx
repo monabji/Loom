@@ -7,6 +7,7 @@ import {
   createUniqueId,
   For,
   Show,
+  untrack,
 } from 'solid-js';
 import { relativePath, type ProjectFile } from '../../contracts/project';
 import type { ProjectWorkspace } from './documents';
@@ -67,14 +68,23 @@ export function ProjectPanel(props: {
   let searchToggle!: HTMLButtonElement;
   const files = createMemo(() => new Map(w.project()?.files.map((file) => [file.id, file]) ?? []));
   const deleted = createMemo(() => w.project()?.files.filter((file) => file.deleted) ?? []);
+  // Rebuild the folder tree only when names or membership change, not on every
+  // save acknowledgment or agent poll that replaces the same file objects.
+  const treeKey = createMemo(() =>
+    (w.project()?.files ?? [])
+      .map((file) => `${file.id}:${file.path}:${file.deleted ? 1 : 0}`)
+      .join('|'),
+  );
   // Primitive keys preserve row focus across one-second project snapshots.
   const entries = createMemo(() => {
+    treeKey();
+    const map = untrack(files);
     const result = new Map<string, Set<string>>();
     const add = (directory: string, key: string) => {
       if (!result.has(directory)) result.set(directory, new Set());
       result.get(directory)!.add(key);
     };
-    for (const file of files().values()) {
+    for (const file of map.values()) {
       if (file.deleted) continue;
       const parts = file.path.split('/');
       parts.pop();
@@ -93,7 +103,7 @@ export function ProjectPanel(props: {
           if (a.startsWith('folder:') !== b.startsWith('folder:'))
             return a.startsWith('folder:') ? -1 : 1;
           const label = (key: string) =>
-            key.startsWith('folder:') ? key.slice(7) : (files().get(key.slice(5))?.path ?? '');
+            key.startsWith('folder:') ? key.slice(7) : (map.get(key.slice(5))?.path ?? '');
           return label(a).localeCompare(label(b), undefined, { numeric: true });
         }),
       ]),

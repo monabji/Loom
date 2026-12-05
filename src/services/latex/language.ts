@@ -6,7 +6,6 @@ import type {
   LatexCommand,
   LatexDiagnostic,
   LatexValue,
-  SourceLocation,
   StructureItem,
 } from '../../contracts/latex';
 import type { BuildInput } from './builds';
@@ -430,6 +429,23 @@ export function projectStructure(context: BuildInput): StructureItem[] {
       continue;
     // Deliberately limited to literal constructs; TexLab owns language intelligence.
     const text = file.text.replace(/(?<!\\)%[^\n]*/g, (comment) => ' '.repeat(comment.length));
+    // One newline scan per file, then binary search per match. The previous
+    // slice+split per match was O(matches × file length).
+    const newlines: number[] = [];
+    for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) newlines.push(i);
+    const position = (index: number) => {
+      let low = 0;
+      let high = newlines.length;
+      while (low < high) {
+        const middle = (low + high) >> 1;
+        if (newlines[middle] < index) low = middle + 1;
+        else high = middle;
+      }
+      return {
+        line: low + 1,
+        column: index - (low > 0 ? newlines[low - 1] + 1 : 0),
+      };
+    };
     const patterns: [StructureItem['kind'], RegExp][] = [
       ['section', /\\(?:part|chapter|(?:sub)*section)\*?(?:\[[^\]]*\])?\{([^}]*)\}/g],
       ['label', /\\label\{([^}]*)\}/g],
@@ -438,13 +454,13 @@ export function projectStructure(context: BuildInput): StructureItem[] {
     ];
     for (const [kind, pattern] of patterns)
       for (const match of text.matchAll(pattern)) {
-        const before = text.slice(0, match.index);
+        const at = position(match.index);
         result.push({
           kind,
           title: match[1].slice(0, 1000),
           path: file.path,
-          line: before.split('\n').length,
-          column: before.length - before.lastIndexOf('\n') - 1,
+          line: at.line,
+          column: at.column,
         });
         if (result.length >= 2000) return result;
       }

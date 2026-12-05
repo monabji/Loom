@@ -7,6 +7,7 @@ import { BuildService } from '../latex/builds';
 import { projectStructure } from '../latex/language';
 import { diagnosticContext } from './diagnostic-context';
 import { hasUnreviewedSource, isSourceSaved } from '../../domain/projectState';
+import { APP_VERSION } from '../../version';
 const rpc = z.object({
   jsonrpc: z.literal('2.0'),
   id: z.union([z.string(), z.number()]).optional(),
@@ -208,7 +209,7 @@ export class AgentTools {
           result = {
             protocolVersion: '2024-11-05',
             capabilities: { tools: {} },
-            serverInfo: { name: 'loom-paper', version: '0.1.0' },
+            serverInfo: { name: 'loom-paper', version: APP_VERSION },
           };
         else if (call.method === 'ping') result = {};
         else if (call.method === 'tools/list')

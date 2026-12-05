@@ -3,7 +3,9 @@ description: Report something that is not working as expected.
 body:
   - type: markdown
     attributes:
-      value: Please use a synthetic example and remove private paper content, credentials, and sensitive logs.
+      value: |
+        Use a synthetic example. Remove private paper content, credentials, personal paths and sensitive logs.
+        Security problems belong in a private advisory, not this form.
   - type: textarea
     id: description
     attributes:
@@ -24,12 +26,27 @@ body:
   - type: input
     id: environment
     attributes:
-      label: Environment
-      description: Include your OS, Loom version or commit, and relevant TeX or agent version.
+      label: Loom version and platform
+      description: Include the release or commit, Linux distribution, display server and desktop environment.
+      placeholder: 0.2.0, Fedora 42, Wayland, Hyprland
     validations:
       required: true
+  - type: input
+    id: tools
+    attributes:
+      label: LaTeX and agent versions
+      description: Include TeX distribution and engine, or the OpenCode or Codex version, when relevant.
   - type: textarea
     id: details
     attributes:
-      label: Additional context
-      description: Add redacted logs or screenshots if useful.
+      label: Logs or screenshots
+      description: Add redacted logs or screenshots. Do not paste a full manuscript or agent transcript.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues for a duplicate.
+          required: true
+        - label: I removed private content and credentials from this report.
+          required: true

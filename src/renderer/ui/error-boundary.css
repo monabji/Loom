@@ -1,0 +1,64 @@
+.recovery-screen {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 32px;
+  background: var(--surface-sidebar);
+  color: var(--text-primary);
+}
+.recovery-card {
+  width: min(560px, 100%);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-dialog);
+  padding: 32px;
+}
+.recovery-card h1 {
+  margin: 14px 0 8px;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+.recovery-card p {
+  margin: 0 0 14px;
+  color: var(--text-muted);
+  line-height: 1.55;
+}
+.recovery-card .button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 22px 0 8px;
+}
+.recovery-card details {
+  margin-top: 18px;
+  border-top: 1px solid var(--border);
+  padding-top: 14px;
+}
+.recovery-card summary {
+  cursor: pointer;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+.recovery-card pre {
+  margin: 10px 0 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 12px;
+  border-radius: var(--radius-control);
+  background: var(--surface-editor);
+  color: var(--text-muted);
+  font-family: var(--font-source);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.recovery-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--error) 16%, transparent);
+  color: var(--error);
+}

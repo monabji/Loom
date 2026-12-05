@@ -136,10 +136,22 @@ export class AgentChanges {
     if (this.unsettled()) throw new Error('Recover the previous request before starting another.');
     if (!external && (!supervisorPid || !Number.isSafeInteger(supervisorPid) || supervisorPid <= 1))
       throw new Error('The agent process cannot be tracked safely. Reconnect before sending.');
-    if (this.turns.length >= 100)
-      throw new Error(
-        'This pilot retains up to 100 turns per paper. Recovery copies are retained.',
-      );
+    if (this.turns.length >= 100) {
+      // Evict the oldest reviewed turn rather than permanently locking the
+      // paper. Unsettled turns are never candidates.
+      const oldest = [...this.turns]
+        .filter((turn) => !turn.unsettled)
+        .sort((a, b) => a.view.startedAt.localeCompare(b.view.startedAt))[0];
+      if (!oldest)
+        throw new Error(
+          'This paper has 100 unreviewed agent turns. Review or revert older changes first.',
+        );
+      this.turns = this.turns.filter((turn) => turn !== oldest);
+      await fs
+        .rm(join(this.directory, oldest.view.id), { recursive: true, force: true })
+        .catch(() => undefined);
+      this.persist();
+    }
     const context = this.projects.buildContext(this.projectId);
     if (
       context.snapshot.sourceRevision !== revision ||
@@ -338,6 +350,9 @@ export class AgentChanges {
     if (!messageMayExist) turn.view.messageAssociationResolved = true;
     turn.unsettled = false;
     this.persist();
+    await this.projects
+      .checkpointHistory('agent', `Agent: ${turn.view.sessionId.slice(0, 40)}`, true)
+      .catch(() => undefined);
   }
   unsettledExternal() {
     return this.turns.find((t) => t.unsettled && t.external);
@@ -352,6 +367,24 @@ export class AgentChanges {
       turn.unsettled = false;
       this.persist();
     }
+  }
+  /** Last-resort recovery when the external server and its files are gone. */
+  abandonExternal() {
+    const turn = this.unsettledExternal();
+    if (turn) {
+      turn.unsettled = false;
+      this.persist();
+    }
+  }
+  async removeSession(sessionId: string) {
+    const removed = this.turns.filter((turn) => turn.view.sessionId === sessionId);
+    if (!removed.length) return;
+    this.turns = this.turns.filter((turn) => turn.view.sessionId !== sessionId);
+    this.persist();
+    for (const turn of removed)
+      await fs
+        .rm(join(this.directory, turn.view.id), { recursive: true, force: true })
+        .catch(() => undefined);
   }
   async recoverInterrupted() {
     const turn = this.turns.find((t) => t.unsettled && !t.external);

@@ -12,6 +12,13 @@ import {
 import { z } from 'zod';
 import { gitResultSchema, type GitCommand, type GitResult } from './git';
 import { sourceExportResultSchema, type SourceExportRequest } from './git';
+import {
+  historyResultSchema,
+  historyCommandSchema,
+  type HistoryCommand,
+  type HistoryResult,
+} from './history';
+import { type UpdateCommand, type UpdateResult, type UpdateState } from './update';
 
 export const channels = {
   closeRequest: 'loom:window:close-request',
@@ -19,6 +26,7 @@ export const channels = {
   status: 'loom:service:status',
   restart: 'loom:service:restart',
   event: 'loom:service:event',
+  projectChanged: 'loom:project:changed',
   project: 'loom:project:command',
   chooseProject: 'loom:project:choose',
   chooseFile: 'loom:project:choose-file',
@@ -32,6 +40,10 @@ export const channels = {
   exportSource: 'loom:source:export',
   setup: 'loom:latex:setup',
   exportPdf: 'loom:latex:export',
+  openDiagnostics: 'loom:app:open-diagnostics',
+  history: 'loom:history:command',
+  update: 'loom:update:command',
+  updateEvent: 'loom:update:event',
 } as const;
 
 export const operationErrorSchema = z
@@ -74,6 +86,8 @@ export const serviceEventSchema = z
   })
   .strict();
 export type ServiceEvent = z.infer<typeof serviceEventSchema>;
+export const projectChangedSchema = z.object({ projectId: z.string().min(1).max(160) }).strict();
+export type ProjectChanged = z.infer<typeof projectChangedSchema>;
 
 // No project paths, file access, shell execution, or arbitrary IPC are exposed.
 export const attachmentChoiceSchema = z
@@ -119,6 +133,11 @@ export interface LoomDesktop {
   getStatus(): Promise<Result<ServiceStatus>>;
   restartService(): Promise<Result<ServiceStatus>>;
   onServiceEvent(listener: (event: ServiceEvent) => void): () => void;
+  onProjectChanged(listener: (event: ProjectChanged) => void): () => void;
+  openDiagnostics(): Promise<void>;
+  history(command: HistoryCommand): Promise<HistoryResult>;
+  update(command: UpdateCommand): Promise<UpdateResult>;
+  onUpdateEvent(listener: (state: UpdateState) => void): () => void;
 }
 
 export const emptyRequestSchema = z.object({}).strict();
@@ -136,8 +155,12 @@ export const serviceMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('latex-result'), id: z.string(), result: latexResultSchema }).strict(),
   z.object({ type: z.literal('git-result'), id: z.string(), result: gitResultSchema }).strict(),
   z
+    .object({ type: z.literal('history-result'), id: z.string(), result: historyResultSchema })
+    .strict(),
+  z
     .object({ type: z.literal('project-context'), projectId: z.string(), path: z.string() })
     .strict(),
+  z.object({ type: z.literal('project-changed'), projectId: z.string() }).strict(),
   z
     .object({ type: z.literal('project-result'), id: z.string(), result: projectResultSchema })
     .strict(),
@@ -157,7 +180,6 @@ export const serviceMessageSchema = z.discriminatedUnion('type', [
     })
     .strict(),
 ]);
-export type ServiceMessage = z.infer<typeof serviceMessageSchema>;
 
 export function failure(
   code: OperationError['code'],

@@ -37,10 +37,44 @@ const sourceHighlight = HighlightStyle.define([
   { tag: tags.link, color: 'var(--accent-text)' },
   { tag: tags.invalid, color: 'var(--error)' },
 ]);
-export function SourceEditor(props: { workspace: ProjectWorkspace; latex: LatexWorkspace }) {
+export type DocumentStats = {
+  words: number;
+  characters: number;
+  selectionWords: number;
+  selectionCharacters: number;
+};
+/** Approximate prose statistics: comments and LaTeX control words are excluded. */
+export function latexStats(text: string): { words: number; characters: number } {
+  const prose = text
+    .replace(/(?<!\\)%[^\n]*/g, ' ')
+    .replace(/\\[a-zA-Z@]+(\[[^\]]*\])?/g, ' ')
+    .replace(/[{}$&_^~\\]/g, ' ');
+  const words = prose.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu)?.length ?? 0;
+  return { words, characters: text.length };
+}
+export function SourceEditor(props: {
+  workspace: ProjectWorkspace;
+  latex: LatexWorkspace;
+  onStats?: (stats: DocumentStats) => void;
+}) {
   let host!: HTMLDivElement;
   let view: EditorView | undefined;
+  let statsTimer: ReturnType<typeof setTimeout> | undefined;
   const [editor, setEditor] = createSignal<EditorView>();
+  function reportStats(target: EditorView) {
+    if (!props.onStats) return;
+    const text = target.state.doc.toString();
+    const selected = target.state.selection.main;
+    const all = latexStats(text);
+    const selection = selected.empty
+      ? { words: 0, characters: 0 }
+      : latexStats(target.state.sliceDoc(selected.from, selected.to));
+    props.onStats({
+      ...all,
+      selectionWords: selection.words,
+      selectionCharacters: selection.characters,
+    });
+  }
   const wrap = new Compartment();
   const font = new Compartment();
   const projectSearch = new Compartment();
@@ -77,6 +111,13 @@ export function SourceEditor(props: { workspace: ProjectWorkspace; latex: LatexW
                   head: selection.head,
                   scroll: update.view.scrollDOM.scrollTop,
                 });
+                if (props.onStats) {
+                  clearTimeout(statsTimer);
+                  statsTimer = setTimeout(() => {
+                    if (!view || view !== update.view) return;
+                    reportStats(update.view);
+                  }, 160);
+                }
               }
             }),
             lineNumbers(),
@@ -146,6 +187,10 @@ export function SourceEditor(props: { workspace: ProjectWorkspace; latex: LatexW
         }),
       });
       setEditor(view);
+      const initialView = view;
+      requestAnimationFrame(() => {
+        if (view === initialView) reportStats(initialView);
+      });
       if (caret) view.scrollDOM.scrollTop = caret.scroll;
       view.dom.addEventListener('loom:find', () => openSearchPanel(view!));
       const locate = (event: Event) => {
@@ -164,6 +209,7 @@ export function SourceEditor(props: { workspace: ProjectWorkspace; latex: LatexW
     });
     onCleanup(() => {
       cancelled = true;
+      clearTimeout(statsTimer);
       if (view) {
         const selection = view.state.selection.main;
         w.saveCaret(id, {

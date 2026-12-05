@@ -1,4 +1,5 @@
 import { runTool, spawnOwnedTool } from '../latex/tools';
+import { APP_VERSION } from '../../version';
 import { object, list, string, type HarnessAdapter } from './opencode';
 import {
   defaultAgentSettings,
@@ -27,6 +28,24 @@ type Session = {
     { nativeId: string | number; params: Record<string, unknown>; method?: string }
   >;
 };
+/** Native file-change approvals name the affected paths when the harness provides them. */
+function approvalPaths(params: Record<string, unknown>): string[] {
+  const raw = params.changes ?? params.paths ?? params.files ?? params.fileChanges;
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .flatMap((entry) => {
+      if (typeof entry === 'string') return [entry];
+      if (entry && typeof entry === 'object') {
+        const value = entry as Record<string, unknown>;
+        const path = value.path ?? value.file ?? value.filename;
+        return typeof path === 'string' ? [path] : [];
+      }
+      return [];
+    })
+    .slice(0, 20)
+    .map((path) => path.slice(0, 300));
+}
+
 export class CodexAdapter implements HarnessAdapter {
   get supervisorPid() {
     return this.child.pid;
@@ -134,7 +153,7 @@ export class CodexAdapter implements HarnessAdapter {
     const adapter = new CodexAdapter(found.executable, directory, found.version, tool);
     try {
       await adapter.rpc('initialize', {
-        clientInfo: { name: 'loom', title: 'Loom', version: '0.1.0' },
+        clientInfo: { name: 'loom', title: 'Loom', version: APP_VERSION },
         capabilities: { experimentalApi: true },
       });
       adapter.write({ method: 'initialized' });
@@ -528,22 +547,32 @@ export class CodexAdapter implements HarnessAdapter {
   async pending(sessionId: string) {
     const s = this.sessions.get(sessionId);
     return {
-      permissions: [...(s?.permissions ?? [])].map(([id, r]) => ({
-        id,
-        action: r.method.includes('fileChange')
-          ? 'Change project files'
+      permissions: [...(s?.permissions ?? [])].map(([id, r]) => {
+        const paths = r.method.includes('fileChange') ? approvalPaths(r.params) : [];
+        const action = r.method.includes('fileChange')
+          ? paths.length
+            ? `Change ${paths.slice(0, 3).join(', ')}${paths.length > 3 ? ` and ${paths.length - 3} more` : ''}`
+            : 'Change project files'
           : r.method.includes('permissions')
             ? 'Grant access for this agent request'
-            : 'Run a command',
-        resources: [
-          ...(r.method.includes('permissions')
-            ? [
-                string(r.params.reason, 'Requested native access'),
-                JSON.stringify(r.params.permissions).slice(0, 3000),
-              ]
-            : [string(r.params.command, string(r.params.reason, 'Requested native operation'))]),
-        ],
-      })),
+            : 'Run a command';
+        return {
+          id,
+          action: action.slice(0, 300),
+          resources: [
+            ...(r.method.includes('permissions')
+              ? [
+                  string(r.params.reason, 'Requested native access'),
+                  JSON.stringify(r.params.permissions).slice(0, 3000),
+                ]
+              : paths.length
+                ? paths
+                : [
+                    string(r.params.command, string(r.params.reason, 'Requested native operation')),
+                  ]),
+          ],
+        };
+      }),
       questions: [...(s?.questions ?? [])].map(([id, r]) => ({
         id,
         title:

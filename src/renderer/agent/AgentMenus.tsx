@@ -171,21 +171,22 @@ export function AgentChatMenus(props: { agent: AgentWorkspace; onConnect: () => 
       return [];
     }
   }
-  const models = createMemo(() =>
-    (a.state()?.models ?? [])
+  const favoriteSet = createMemo(() => new Set(favorites()));
+  const models = createMemo(() => {
+    const needle = query().toLowerCase().trim();
+    return (a.state()?.models ?? [])
       .filter((m) => {
         const key = modelIdentity(m);
         return (
-          (!favoritesOnly() || favorites().includes(key)) &&
-          `${m.name} ${m.providerId} ${m.id}`.toLowerCase().includes(query().toLowerCase().trim())
+          (!favoritesOnly() || favoriteSet().has(key)) &&
+          `${m.name} ${m.providerId} ${m.id}`.toLowerCase().includes(needle)
         );
       })
       .sort(
         (x, y) =>
-          Number(favorites().includes(modelIdentity(y))) -
-          Number(favorites().includes(modelIdentity(x))),
-      ),
-  );
+          Number(favoriteSet().has(modelIdentity(y))) - Number(favoriteSet().has(modelIdentity(x))),
+      );
+  });
   const disabled = () => a.busy() || a.state()?.running || a.submitting();
   const ready = () => a.state()?.connection === 'connected';
   const availableModes = () =>

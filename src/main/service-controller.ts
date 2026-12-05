@@ -3,6 +3,8 @@ import type { AgentCommand, AgentResult } from '../contracts/agent';
 import type { LatexCommand, LatexResult } from '../contracts/latex';
 import type { ProjectResult } from '../contracts/project';
 import type { GitCommand, GitResult } from '../contracts/git';
+import type { HistoryCommand, HistoryResult } from '../contracts/history';
+import { APP_VERSION } from '../version';
 import {
   failure,
   serviceMessageSchema,
@@ -29,8 +31,9 @@ export class ServiceController {
   private generation = 0;
   private nextId = 0;
   projectLocation: { projectId: string; path: string } | null = null;
-  private status: ServiceStatus = { state: 'unavailable', pid: null, version: '0.1.0' };
+  private status: ServiceStatus = { state: 'unavailable', pid: null, version: APP_VERSION };
   private listeners = new Set<(event: ServiceEvent) => void>();
+  private projectListeners = new Set<(projectId: string) => void>();
   private projectPending = new Map<
     string,
     { resolve: (result: ProjectResult) => void; timer: ReturnType<typeof setTimeout> }
@@ -51,6 +54,10 @@ export class ServiceController {
     string,
     { resolve: (result: GitResult) => void; timer: ReturnType<typeof setTimeout> }
   >();
+  private historyPending = new Map<
+    string,
+    { resolve: (result: HistoryResult) => void; timer: ReturnType<typeof setTimeout> }
+  >();
   private gitMutationsPending = 0;
   private pending = new Map<string, Pending>();
   private startup: Promise<Result<ServiceStatus>> | undefined;
@@ -65,6 +72,12 @@ export class ServiceController {
   subscribe(listener: (event: ServiceEvent) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  /** External filesystem changes, coalesced by the service watcher. */
+  subscribeProjectChanges(listener: (projectId: string) => void): () => void {
+    this.projectListeners.add(listener);
+    return () => this.projectListeners.delete(listener);
   }
 
   private publish(error?: ServiceEvent['error']): void {
@@ -102,7 +115,7 @@ export class ServiceController {
       }
     }
     const result = failure(code, message);
-    this.status = { state: 'unavailable', pid: null, version: '0.1.0' };
+    this.status = { state: 'unavailable', pid: null, version: APP_VERSION };
     this.finishStartup(result);
     for (const pending of this.pending.values()) {
       clearTimeout(pending.timer);
@@ -134,6 +147,11 @@ export class ServiceController {
       p.resolve(result);
     }
     this.gitPending.clear();
+    for (const p of this.historyPending.values()) {
+      clearTimeout(p.timer);
+      p.resolve(result);
+    }
+    this.historyPending.clear();
     if (!result.ok) this.publish(result.error);
     return result;
   }
@@ -143,7 +161,7 @@ export class ServiceController {
     if (this.status.state === 'ready')
       return Promise.resolve({ ok: true, value: { ...this.status } });
     const generation = ++this.generation;
-    this.status = { state: 'starting', pid: null, version: '0.1.0' };
+    this.status = { state: 'starting', pid: null, version: APP_VERSION };
     this.publish();
     const startup = new Promise<Result<ServiceStatus>>((resolve) => {
       this.startupResolve = resolve;
@@ -185,6 +203,15 @@ export class ServiceController {
           }
           return;
         }
+        if (data.type === 'history-result') {
+          const pending = this.historyPending.get(data.id);
+          if (pending) {
+            clearTimeout(pending.timer);
+            this.historyPending.delete(data.id);
+            pending.resolve(data.result);
+          }
+          return;
+        }
         if (data.type === 'research-result') {
           const p = this.researchPending.get(data.id);
           if (p) {
@@ -205,6 +232,10 @@ export class ServiceController {
         }
         if (data.type === 'project-context') {
           this.projectLocation = { projectId: data.projectId, path: data.path };
+          return;
+        }
+        if (data.type === 'project-changed') {
+          for (const listener of this.projectListeners) listener(data.projectId);
           return;
         }
         if (data.type === 'project-result') {
@@ -290,11 +321,16 @@ export class ServiceController {
     if (!ready.ok) return ready;
     if (this.projectPending.size >= 32) return failure('BUSY', 'Too many project operations.');
     const id = `${this.generation}:project:${++this.nextId}`;
-    const clone =
-      typeof command === 'object' &&
-      command !== null &&
-      'type' in command &&
-      command.type === 'native-git-clone';
+    const type =
+      typeof command === 'object' && command !== null && 'type' in command
+        ? String(command.type)
+        : '';
+    const clone = type === 'native-git-clone';
+    // Native open/import/copy operations are filesystem-bound and can legitimately
+    // exceed 30 s on network drives. Killing the service mid-copy corrupts the
+    // destination, so give them the same budget as clone.
+    const slowFilesystem =
+      type.startsWith('native-') || type === 'reopen' || type === 'import-image';
     if (clone) this.gitMutationsPending++;
     return new Promise((resolve) => {
       const timer = setTimeout(
@@ -304,7 +340,7 @@ export class ServiceController {
             'Project operation interrupted. Restart the service and reopen the project to recover.',
           );
         },
-        clone ? 300_000 : this.gitMutationsPending > 0 ? 300_000 : 30_000,
+        clone || slowFilesystem || this.gitMutationsPending > 0 ? 300_000 : 30_000,
       );
       let settled = false;
       const complete = (result: ProjectResult) => {
@@ -365,6 +401,36 @@ export class ServiceController {
       }
     });
   }
+  async history(command: HistoryCommand): Promise<HistoryResult> {
+    const ready = await this.start();
+    if (!ready.ok) return ready;
+    if (this.historyPending.size >= 16)
+      return {
+        ok: false,
+        error: { code: 'BUSY', message: 'Too many history requests.', retryable: true },
+      };
+    const id = `${this.generation}:history:${++this.nextId}`;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.historyPending.delete(id);
+        resolve({
+          ok: false,
+          error: {
+            code: 'TIMEOUT',
+            message: 'Version history operation timed out. Retry.',
+            retryable: true,
+          },
+        });
+      }, 60_000);
+      this.historyPending.set(id, { resolve, timer });
+      try {
+        this.transport!.postMessage({ type: 'history', id, command });
+      } catch {
+        this.unavailable('SERVICE_UNAVAILABLE', 'History connection interrupted.');
+      }
+    });
+  }
+
   async git(command: GitCommand): Promise<GitResult> {
     const ready = await this.start();
     if (!ready.ok) return ready;

@@ -93,6 +93,8 @@ const paths = {
     'M12 17h.01',
   ],
   section: ['M4 6h16', 'M4 12h10', 'M4 18h14'],
+  history: ['M3 12a9 9 0 1 0 3-6.7', 'M3 4v5h5', 'M12 7v5l4 2'],
+  update: ['M12 3v12', 'm7 10 5 5 5-5', 'M4 20h16'],
 } satisfies Record<string, string[]>;
 export type IconName = keyof typeof paths;
 export function Icon(props: { name: IconName; size?: number }) {

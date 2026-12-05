@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import { basename, dirname, extname, join, resolve } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { atomicReplace } from '../fs-atomic';
 
 /** Native-picker destination only. Atomic replacement never writes through a link. */
 export async function writePdfExport(
@@ -22,25 +22,7 @@ export async function writePdfExport(
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
-  const temp = join(directory, `.loom-pdf-${randomUUID()}`);
-  try {
-    const handle = await fs.open(temp, 'wx', 0o600);
-    try {
-      await handle.writeFile(bytes);
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    // Replace the directory entry rather than truncating the old inode. An external
-    // hard link to manuscript source is detached, leaving the source bytes intact.
-    await fs.rename(temp, target);
-    const folder = await fs.open(directory, 'r');
-    try {
-      await folder.sync();
-    } finally {
-      await folder.close();
-    }
-  } finally {
-    await fs.rm(temp, { force: true });
-  }
+  // Replace the directory entry rather than truncating the old inode. An external
+  // hard link to manuscript source is detached, leaving the source bytes intact.
+  await atomicReplace(target, bytes, '.loom-pdf-');
 }
