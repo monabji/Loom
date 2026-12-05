@@ -11,7 +11,7 @@
 
 Loom is a desktop editor for LaTeX papers. Your manuscript stays an ordinary folder of `.tex`, `.bib` and asset files. Loom adds a local PDF build, reference search, Git review, version history and AI agents around that folder. You do not need an account, and Loom does not upload project data on its own.
 
-Download the latest AppImage from [GitHub Releases](https://github.com/monabji/Loom/releases/latest). Linux x86_64 is the tested platform. Windows and macOS have not been validated on clean hardware.
+Download the latest AppImage from [GitHub Releases](https://github.com/monabji/Loom/releases/latest). Linux x86_64 is the exercised platform; the current build has run on an Omarchy host. Clean Ubuntu GNOME Wayland and X11 sessions, desktop integration, Windows and macOS remain unvalidated.
 
 ## What Loom does
 
