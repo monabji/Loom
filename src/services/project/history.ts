@@ -2,13 +2,16 @@ import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { atomicReplace } from '../../fs-atomic';
 import type { CheckpointKind, HistoryCheckpoint, HistoryFile } from '../../contracts/history';
 
 type StoredEntry = { path: string; hash: string; binary: boolean; size: number };
 const MAX_CHECKPOINTS = 100;
 const MAX_BYTES = 512 * 1024 * 1024;
 const HASH = /^[a-f0-9]{64}$/;
+const DAMAGED = 'A saved version is damaged. Restore a different checkpoint and retry.';
+const digest = (bytes: Uint8Array): string => createHash('sha256').update(bytes).digest('hex');
 
 export class HistoryStore {
   readonly db: DatabaseSync;
@@ -102,24 +105,57 @@ export class HistoryStore {
     return row?.size ?? null;
   }
 
+  /** True only when the database row and an intact-looking file agree on the size. */
+  async hasBlob(hash: string): Promise<boolean> {
+    const expected = this.blobSize(hash);
+    if (expected === null) return false;
+    try {
+      const info = await fs.stat(this.path(hash));
+      return info.isFile() && info.size === expected;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Read a blob and check its size and SHA-256. Returns the byte length. */
+  async verifyBlob(hash: string): Promise<number> {
+    return (await this.readBlob(hash)).length;
+  }
+
   async putBlob(hash: string, bytes: Uint8Array): Promise<number> {
-    if (!HASH.test(hash)) throw new Error('History content hash is invalid.');
-    const existing = this.blobSize(hash);
-    if (existing !== null) return existing;
+    if (!HASH.test(hash) || digest(bytes) !== hash)
+      throw new Error('History content hash is invalid.');
+    if (this.blobSize(hash) !== null && (await this.hasBlob(hash))) {
+      try {
+        return await this.verifyBlob(hash);
+      } catch {
+        /* The file is corrupt; fall through and replace it. */
+      }
+    }
     const file = this.path(hash);
     await fs.mkdir(join(this.blobs, hash.slice(0, 2)), { recursive: true, mode: 0o700 });
-    try {
-      await fs.writeFile(file, bytes, { flag: 'wx', mode: 0o600 });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-    }
-    this.db.prepare('INSERT OR IGNORE INTO blobs (hash,size) VALUES (?,?)').run(hash, bytes.length);
+    await atomicReplace(file, bytes, '.loom-blob-', 0o600);
+    this.db
+      .prepare(
+        'INSERT INTO blobs (hash,size) VALUES (?,?) ON CONFLICT(hash) DO UPDATE SET size=excluded.size',
+      )
+      .run(hash, bytes.length);
     return bytes.length;
   }
 
   async readBlob(hash: string): Promise<Buffer> {
     if (!HASH.test(hash)) throw new Error('History content hash is invalid.');
-    return fs.readFile(this.path(hash));
+    let bytes: Buffer;
+    try {
+      bytes = await fs.readFile(this.path(hash));
+    } catch {
+      throw new Error(DAMAGED);
+    }
+    const expected = this.blobSize(hash);
+    if ((expected !== null && bytes.length !== expected) || digest(bytes) !== hash) {
+      throw new Error(DAMAGED);
+    }
+    return bytes;
   }
 
   async create(
@@ -128,6 +164,7 @@ export class HistoryStore {
     label: string,
     digest: string,
     entries: StoredEntry[],
+    protectCheckpointId?: string,
   ): Promise<HistoryCheckpoint> {
     const checkpoint: HistoryCheckpoint = {
       id: randomUUID(),
@@ -165,11 +202,11 @@ export class HistoryStore {
       this.db.exec('ROLLBACK');
       throw error;
     }
-    await this.prune(projectId);
+    await this.prune(projectId, protectCheckpointId);
     return checkpoint;
   }
 
-  private async prune(projectId: string): Promise<void> {
+  private async prune(projectId: string, protectCheckpointId?: string): Promise<void> {
     const rows = this.db
       .prepare('SELECT id,bytes FROM checkpoints WHERE project=? ORDER BY created_at DESC,id DESC')
       .all(projectId) as Array<{ id: string; bytes: number }>;
@@ -177,6 +214,9 @@ export class HistoryStore {
     let bytes = 0;
     for (let index = 0; index < rows.length; index++) {
       bytes += rows[index].bytes;
+      // A restore creates its safety checkpoint while still reading the target.
+      // Never prune the checkpoint that is actively being restored.
+      if (rows[index].id === protectCheckpointId) continue;
       if (index >= MAX_CHECKPOINTS || bytes > MAX_BYTES) remove.add(rows[index].id);
     }
     if (!remove.size) return;

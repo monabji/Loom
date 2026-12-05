@@ -12,6 +12,7 @@ import {
   identityMatch,
 } from '../../domain/bibliography';
 import { retrieve } from './providers';
+import { normalizeNewlines } from '../../domain/newlines';
 type Journal = { changes: Array<{ path: string; before: string | null; after: string }> };
 export class ResearchService {
   private searches = new Map<string, AbortController>();
@@ -245,7 +246,8 @@ export class ResearchService {
     // Validate the entire group before touching either file; replay is idempotent.
     const current = await this.projects.agentFiles(projectId);
     for (const c of journal.changes) {
-      const value = current.get(c.path)?.toString('utf8') ?? null;
+      const raw = current.get(c.path)?.toString('utf8') ?? null;
+      const value = raw === null ? null : normalizeNewlines(raw);
       if (value !== c.before && value !== c.after)
         throw new Error(
           'A citation-group file has newer edits. Inspect the saved versions below. Finish/Undo requires those versions; Keep current files preserves your newer work and releases this group.',
