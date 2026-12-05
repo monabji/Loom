@@ -130,7 +130,7 @@ test('review, selective stage, commit, branch, and export a portable source ZIP 
     '\\documentclass{article}\n\\begin{document}Revision\\ref{missing}\\end{document}\n',
   );
   await writeFile(join(root, 'new notes.txt'), 'unstaged note\n');
-  await page.getByRole('button', { name: 'Git · check status', exact: true }).click();
+  await page.getByRole('button', { name: /^Git ·/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Git · repository review', exact: true });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('main.tex');
@@ -296,15 +296,20 @@ test('two local authors exchange commits, surface a conflict, and publish its ex
   await expect(dialog.locator('.git-diff')).toContainText('Author one revision');
   await conflict.getByRole('button', { name: 'Review theirs', exact: true }).click();
   await expect(dialog.locator('.git-diff')).toContainText('Author two revision');
-  await conflict.getByRole('button', { name: 'Resolve using theirs', exact: true }).click();
+  await conflict.getByRole('button', { name: /Resolve using theirs/ }).click();
+  const confirmReplace = page.getByRole('dialog', {
+    name: 'Replace the conflicted working file?',
+    exact: true,
+  });
+  await expect(confirmReplace).toBeVisible();
+  await confirmReplace.getByRole('button', { name: 'Replace with theirs', exact: true }).click();
+  await expect(confirmReplace).toBeHidden();
   await expect
     .poll(() => readFile(join(root, 'main.tex'), 'utf8'))
     .toContain('Author two revision');
   await expect(page.locator('.cm-content')).toContainText('Author two revision');
   await expect(conflict).toContainText('Staged · M');
-  await expect(
-    conflict.getByRole('button', { name: 'Resolve using theirs', exact: true }),
-  ).toHaveCount(0);
+  await expect(conflict.getByRole('button', { name: /Resolve using theirs/ })).toHaveCount(0);
 
   await dialog.getByRole('button', { name: /Review staged commit/ }).click();
   await expect(dialog.getByLabel('Commit message', { exact: true })).toBeVisible();
@@ -334,7 +339,14 @@ test('finishes an ours-only merge through explicit review at a small window', as
   await dialog.getByRole('button', { name: 'Pull', exact: true }).click();
   const conflict = dialog.locator('.git-file').filter({ hasText: 'main.tex' });
   await expect(conflict).toContainText('Staged · U');
-  await conflict.getByRole('button', { name: 'Resolve using ours', exact: true }).click();
+  await conflict.getByRole('button', { name: /Resolve using ours/ }).click();
+  const confirmReplace = page.getByRole('dialog', {
+    name: 'Replace the conflicted working file?',
+    exact: true,
+  });
+  await expect(confirmReplace).toBeVisible();
+  await confirmReplace.getByRole('button', { name: 'Replace with ours', exact: true }).click();
+  await expect(confirmReplace).toBeHidden();
   const review = dialog.getByRole('button', { name: 'Review merge completion' });
   await expect(review).toBeEnabled();
   // A project inventory refresh must not disable this control during a click.
