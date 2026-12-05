@@ -2,6 +2,33 @@
 
 All notable changes to Loom are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.2.1] - 2026-12-05
+
+### Fixed
+
+- Windows CRLF documents now edit, search and save at the correct offsets. Project text is canonical LF internally, original line endings are restored on disk, and existing projects migrate without duplicating content.
+- Unsent agent drafts are flushed on reload, close, hidden windows and project switches instead of waiting for the debounce timer.
+- A closed agent event stream during initial connection is reported immediately instead of leaving the UI showing “Agent connected”.
+- Restoring a checkpoint refreshes the disk first, captures deleted-file recovery bytes and creates a real pre-restore safety checkpoint.
+- Version-history blobs are written atomically, verified by SHA-256 on read and repaired if a previous write was truncated. Restore verifies every blob before changing any file.
+- The checkpoint being restored is protected from retention pruning, and file changes during a restore abort before they can be overwritten.
+- Mixed line-ending files no longer raise a false external-conflict on their first save.
+- Checkpoint restores preserve the current file’s line endings, and agent/citation restores no longer convert CRLF papers to LF.
+- Closing the app waits for IndexedDB recovery transactions and discards an unconfirmed recovery snapshot so stale text cannot beat the saved disk copy.
+
+### Security
+
+- Agent sessions now require approval for external directories and `grep`, and deny reads, edits and writes to credentials, `.env` files, keys, secret stores and project-internal Git/agent configuration.
+- Codex runs with network access disabled by default; full access remains the explicit opt-in.
+- Loom’s own paper tools, project structure, diagnostic context, version history and source export exclude sensitive paths. Source preflight still lists excluded credential files without reading or exporting their bytes.
+- Unsafe service permissions are scoped to the paper folder and sensitive-file overrides are applied in the correct last-match order.
+
+### Changed
+
+- CI now runs the full Electron end-to-end suite, prepares the Electron sandbox, and uploads Playwright traces on failure or cancellation.
+- Release publishes only after the end-to-end suite passes and the tag matches the package version.
+- Restore is gated while an agent request or Git mutation is active.
+
 ## [0.2.0] - 2026-12-05
 
 ### Added

@@ -87,7 +87,7 @@ Large refactors need a prior issue. A pull request that changes unrelated areas 
 
 ## Release flow
 
-Maintainers merge `staging` into `main`, bump the version, push a tag such as `v0.2.0` and let the [Release workflow](.github/workflows/release.yml) build and publish the AppImage. See [docs/RELEASE.md](docs/RELEASE.md).
+Maintainers merge `staging` into `main`, bump the version, push a tag such as `v0.2.1` and let the [Release workflow](.github/workflows/release.yml) build and publish the AppImage. See [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Conduct and security
 
