@@ -45,7 +45,7 @@
     "electron-updater": "^6.8.11",
     "fflate": "0.8.3",
     "pdfjs-dist": "6.5.438",
-    "solid-js": "1.9.18",
+    "solid-js": "2.0.4",
     "y-codemirror.next": "0.3.6",
     "y-indexeddb": "9.0.12",
     "yjs": "13.6.33",
