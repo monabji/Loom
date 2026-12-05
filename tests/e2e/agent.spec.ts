@@ -730,7 +730,8 @@ test('provider settings, source and composer remain usable at 720 by 540 with ke
   const dialog = page.getByRole('dialog', { name: 'Agent connections', exact: true });
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: /Codex/ }).click();
-  await expect(dialog.getByRole('button', { name: 'Connect Codex', exact: true })).toBeVisible();
+  // CI runners do not install Codex; the same action reads "Set up Codex" there.
+  await expect(dialog.getByRole('button', { name: /^(Connect|Set up) Codex$/ })).toBeVisible();
   await page.screenshot({
     path: resolve('artifacts/phase-4-small-providers.png'),
     animations: 'disabled',
