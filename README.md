@@ -9,37 +9,45 @@
 
 ![Loom workspace showing a LaTeX source file, assistant composer, and compiled PDF preview](docs/assets/workspace.png)
 
-Loom is a desktop editor for LaTeX papers. Your manuscript stays an ordinary folder of `.tex`, `.bib` and asset files. Loom adds a local PDF build, reference search, Git review, version history and AI agents around that folder. You do not need an account, and Loom does not upload project data on its own.
+Loom is a desktop editor for LaTeX papers. Your manuscript stays an ordinary folder of `.tex`, `.bib` and asset files. Loom adds a local PDF build, reference search, Git review, version control and AI agents on top of that folder. You do not need an account, and Loom does not upload project data on its own.
 
-Download the latest AppImage from [GitHub Releases](https://github.com/monabji/Loom/releases/latest). Linux x86_64 is the exercised platform; the current build has run on an Omarchy host. Clean Ubuntu GNOME Wayland and X11 sessions, desktop integration, Windows and macOS remain unvalidated.
+Download the latest AppImage from [GitHub Releases](https://github.com/monabji/Loom/releases/latest). Linux x86_64 is the tested platform; the current build has run on an Omarchy host. Clean Ubuntu GNOME Wayland and X11 sessions, desktop integration, Windows and macOS remain unvalidated.
 
 ## What Loom does
 
 - Edits multi-file LaTeX projects with tabs, quick open, a command palette and a source outline.
 - Builds PDFs locally with `latexmk` and moves between source and preview with SyncTeX.
 - Searches arXiv, the project bibliography and an optional local Zotero library. Inserts citations and edits BibTeX beside the paper.
-- Connects OpenCode or Codex with the models, authentication, tools and permissions configured in each harness.
-- Runs one agent turn at a time per project. Recent conversation context follows you when you switch agents.
+- Connects OpenCode or Codex with the models, authentication, tools and permissions configured in each program.
+- Runs one agent turn at a time per project. Recent conversation context stays available when you switch agents.
 - Sends build diagnostics and the relevant source to an agent when you ask it to fix a build.
-- Reviews Git diffs, stages files, commits, resolves conflicts with a recovery copy and exports a portable source archive.
-- Records version history checkpoints after opening a project, autosaves, builds, agent turns and manual requests.
-- Checks GitHub Releases once a day from Settings. It shows release notes and download progress, then installs only after you confirm.
+- Keeps version control with Git. Review diffs, stage files, commit, resolve conflicts with a recovery copy and export a portable source archive.
+- Records local checkpoints after opening a project, autosaves, builds, agent turns and manual requests. Restore any checkpoint, and Loom writes a pre-restore checkpoint first.
 
 Agents write files according to their own permission settings. Review their changes before you commit.
 
-## Version history
+Git review shows working-tree and staged changes, a line diff and commit controls.
 
-![Version history dialog showing checkpoints, changed files and a source diff](docs/assets/version-history.png)
+![Git review showing a changed file, a line diff and commit controls](docs/assets/git-review.png)
 
-Loom stores checkpoints in `history/history.sqlite` under the application data directory, with file contents in content-addressed blobs. Each project keeps up to 100 checkpoints within a 512 MB budget. Selecting a checkpoint shows the files that changed and a line diff. Restore writes the files in that checkpoint and leaves newer files in place. Loom creates a pre-restore checkpoint first, so you can undo the restore.
+Reference search queries arXiv or the project bibliography, reports the available evidence, and inserts a citation into the source.
 
-## Updates
+![Reference search showing arXiv results, an abstract and citation controls](docs/assets/reference-search.png)
 
-![Update center in Settings showing the current version and release controls](docs/assets/update-center.png)
+## Latest updates
 
-The AppImage build checks the latest GitHub release once a day in the background. Settings shows the current version, the latest release, release notes, download progress and any error. Loom never downloads or installs without an explicit action. After an install, the previous AppImage remains available to `electron-updater` for rollback.
+Loom 0.2.1 fixes line endings, checkpoint restores and agent permissions, and tightens Codex defaults.
 
-Updates are available only in a packaged AppImage on Linux. A source checkout reports that updates are unavailable.
+- CRLF documents edit and save at the correct offsets. Loom stores LF internally and restores the original line endings on disk.
+- Checkpoint restore writes a pre-restore checkpoint, verifies every blob by SHA-256 before it changes a file, and aborts if files change during the restore.
+- Agent sessions ask before reading or writing outside the paper folder and before using `grep`. Credentials, `.env` files, keys, secret stores and project Git or agent configuration are denied.
+- Codex runs with network access disabled by default.
+- Unsent agent drafts survive reload, close and project switches.
+- Continuous integration runs the Electron end-to-end suite, and a release publishes only after the suite passes and the tag matches the package version.
+
+Loom 0.2.0 added local checkpoints, a command palette, a shared Git diff viewer, an About panel and faster autosave and project refresh.
+
+See [CHANGELOG.md](CHANGELOG.md) and the [0.2.1 release notes](docs/releases/0.2.1.md).
 
 ## Install
 
@@ -62,10 +70,10 @@ Updates are available only in a packaged AppImage on Linux. A source checkout re
 ### Requirements
 
 - Linux x86_64.
-- Node.js `^22.13.0`, `^24.0.0` or `>=26.0.0`, with npm 11 or newer. CI uses Node.js 26.7.0 and npm 11.19.0.
+- Node.js `^22.13.0`, `^24.0.0` or `>=26.0.0`, with npm 11 or newer. Continuous integration uses Node.js 26.7.0 and npm 11.19.0.
 - Git for the Git panel and source exports.
 - A LaTeX installation with `latexmk` and `pdflatex`, `xelatex` or `lualatex`. SyncTeX, BibTeX or Biber and TexLab enable navigation, bibliography and language features.
-- OpenCode 1.19.x, OpenCode 2.2.x or newer 2.x, or Codex 0.159.x for agent work. Each harness needs its own installation and authentication.
+- OpenCode 1.19.x, OpenCode 2.2.x or newer 2.x, or Codex 0.159.x for agent work. Each program needs its own installation and authentication.
 
 ## Build from source
 
@@ -76,7 +84,7 @@ npm ci
 npm run dev
 ```
 
-The renderer development server uses `127.0.0.1:5173`. Choose **Create project**, **Open folder** or **Try a sample paper** to start.
+The renderer development server uses `127.0.0.1:5173`. Choose Create project, Open folder or Try a sample paper to start.
 
 To install a user-local TeX toolchain on Linux x86_64:
 
