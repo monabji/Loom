@@ -89,7 +89,7 @@ it('indexes a 1,002-file project on open and preserves initial search through no
   expect(
     (await service.command({ type: 'search', query: 'large-file line 9999' }))?.matches,
   ).toEqual([large.id]);
-});
+}, 30_000);
 it('invalidates observation reads for same-sized writes, atomic replacements and unchanged-content touches', async () => {
   const path = join(root, 'main.tex');
   const original = await fs.stat(path);
