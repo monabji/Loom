@@ -8,6 +8,18 @@ import {
   supportedClassicVersion,
 } from '../src/services/agents/opencode-classic';
 import { AgentRequestError } from '../src/services/agents/request-error';
+import { sensitiveAllowGlobs, sensitivePathGlobs } from '../src/domain/sensitive';
+
+const sensitiveRules = (action: 'allow' | 'deny') =>
+  (action === 'deny' ? sensitivePathGlobs : sensitiveAllowGlobs).flatMap((pattern) =>
+    ['read', 'edit', 'write'].map((permission) => ({ permission, pattern, action })),
+  );
+const readRules = ['read', 'glob', 'list', 'question'].map((permission) => ({
+  permission,
+  pattern: '*',
+  action: 'allow',
+}));
+const grepAsk = { permission: 'grep', pattern: '*', action: 'ask' };
 
 it('uses the classic API for directory-bound turns, permissions, questions and terminal outcomes', async () => {
   const operations: Array<{
@@ -131,13 +143,13 @@ it('uses the classic API for directory-bound turns, permissions, questions and t
     expect(patch?.body).toEqual({
       permission: [
         { permission: '*', pattern: '*', action: 'ask' },
-        ...['read', 'glob', 'grep', 'list', 'question'].map((permission) => ({
-          permission,
-          pattern: '*',
-          action: 'allow',
-        })),
+        ...readRules,
+        grepAsk,
         { permission: 'edit', pattern: '*', action: 'allow' },
         { permission: 'write', pattern: '*', action: 'allow' },
+        { permission: 'external_directory', pattern: '*', action: 'ask' },
+        ...sensitiveRules('deny'),
+        ...sensitiveRules('allow'),
       ],
     });
     await adapter.submit('ses_1', 'Inspect', models[0], [], {
@@ -145,16 +157,23 @@ it('uses the classic API for directory-bound turns, permissions, questions and t
       reasoning: '',
     });
     const supervised = operations.filter((o) => o.method === 'PATCH').at(-1)!.body as {
-      permission: Array<{ permission: string; action: string }>;
+      permission: Array<{ permission: string; pattern: string; action: string }>;
     };
-    expect(supervised.permission.map((rule) => rule.permission)).toEqual([
-      '*',
-      'read',
-      'glob',
-      'grep',
-      'list',
-      'question',
+    expect(supervised.permission).toEqual([
+      { permission: '*', pattern: '*', action: 'ask' },
+      ...readRules,
+      grepAsk,
+      { permission: 'external_directory', pattern: '*', action: 'ask' },
+      ...sensitiveRules('deny'),
+      ...sensitiveRules('allow'),
     ]);
+    await adapter.submit('ses_1', 'Full access', models[0], [], {
+      permissionMode: 'full-access',
+      reasoning: '',
+    });
+    expect(operations.filter((o) => o.method === 'PATCH').at(-1)!.body).toEqual({
+      permission: [{ permission: '*', pattern: '*', action: 'allow' }],
+    });
     const prompt = operations.find((o) => o.path.endsWith('/prompt_async'))!;
     expect(prompt.directory).toBe('/paper');
     expect(prompt.body).toMatchObject({

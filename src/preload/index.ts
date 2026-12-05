@@ -34,6 +34,7 @@ import {
   channels,
   attachmentChoiceSchema,
   attachmentResultSchema,
+  agentInterruptedSchema,
   failure,
   projectChangedSchema,
   serviceEventSchema,
@@ -295,6 +296,14 @@ const desktop: LoomDesktop = {
     };
     ipcRenderer.on(channels.projectChanged, handler);
     return () => ipcRenderer.removeListener(channels.projectChanged, handler);
+  },
+  onAgentInterrupted: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: unknown): void => {
+      const event = agentInterruptedSchema.safeParse(payload);
+      if (event.success) listener(event.data);
+    };
+    ipcRenderer.on(channels.agentInterrupted, handler);
+    return () => ipcRenderer.removeListener(channels.agentInterrupted, handler);
   },
 };
 contextBridge.exposeInMainWorld('loom', desktop);

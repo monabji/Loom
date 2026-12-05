@@ -1,3 +1,4 @@
+import { chromiumSandbox } from './helpers/sandbox';
 import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { cp, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -105,7 +106,7 @@ test('opens and measures the packaged Phase 8 synthetic workload', async () => {
   const launchStart = performance.now();
   app = await _electron.launch({
     executablePath: executable,
-    chromiumSandbox: true,
+    chromiumSandbox,
     args: [`--user-data-dir=${userData}`],
     env,
     timeout: 30_000,

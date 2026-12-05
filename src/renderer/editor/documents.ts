@@ -10,6 +10,34 @@ import type {
 } from '../../contracts/project';
 import { layoutSchema, type Layout } from '../workspace/layout';
 import { createProjectSearch } from './projectSearch';
+import { hasLoneCarriageReturn, migrateCrlfText, normalizeNewlines } from '../../domain/newlines';
+/** Wait for every queued Yjs update transaction to commit before closing the window. */
+function flushRecovery(persistence: IndexeddbPersistence): Promise<boolean> {
+  const db = persistence.db;
+  if (!db) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    let done = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const finish = (ok: boolean) => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      resolve(ok);
+    };
+    timer = setTimeout(() => finish(false), 1000);
+    try {
+      // IndexedDB serializes read-write transactions over the same store.
+      // This transaction commits only after all earlier update transactions.
+      const transaction = db.transaction('updates', 'readwrite');
+      transaction.oncomplete = () => finish(true);
+      transaction.onerror = () => finish(false);
+      transaction.onabort = () => finish(false);
+      transaction.objectStore('updates').count();
+    } catch {
+      finish(false);
+    }
+  });
+}
 export type Caret = { anchor: number; head: number; scroll: number };
 export type LiveDocument = {
   doc: Y.Doc;
@@ -310,12 +338,29 @@ export function createProjectWorkspace(
           clearTimeout(recoveryTimeout);
           if (disposed || docs.get(id) !== d) return;
           const recovered = doc.getMap('bridge').get('baseline');
-          const recoveredText = doc.getText('source').toString();
+          const source = doc.getText('source');
+          const rawRecoveredText = source.toString();
+          const loneCr =
+            hasLoneCarriageReturn(rawRecoveredText) ||
+            (typeof recovered === 'string' && hasLoneCarriageReturn(recovered));
+          // Old recovery databases can still hold CRLF in Y.Text. Delete only
+          // the CR characters of CRLF pairs; the service may have migrated a
+          // copy sharing these item IDs, and identical deletions converge.
+          migrateCrlfText(source);
+          const recoveredText = source.toString();
+          const recoveredBaseline =
+            typeof recovered === 'string' && !loneCr ? normalizeNewlines(recovered) : recovered;
+          if (recoveredText !== rawRecoveredText || recoveredBaseline !== recovered) {
+            doc.transact(() => {
+              if (typeof recoveredBaseline === 'string')
+                doc.getMap('bridge').set('baseline', recoveredBaseline);
+            }, 'migration');
+          }
           if (
-            (typeof recovered === 'string' || recovered === null) &&
-            recoveredText !== recovered
+            (typeof recoveredBaseline === 'string' || recoveredBaseline === null) &&
+            recoveredText !== recoveredBaseline
           ) {
-            d.baseline = recovered;
+            d.baseline = recoveredBaseline;
             setDocumentDirty(d, true);
           } else {
             if (loaded.update.length) Y.applyUpdate(doc, Uint8Array.from(loaded.update), 'service');
@@ -523,6 +568,18 @@ export function createProjectWorkspace(
             setError('Still saving. Wait for the disk acknowledgment and close again.');
             return;
           }
+          // A stale IndexedDB snapshot must not be newer than the disk copy on
+          // the next launch. Every document was just flushed to the service;
+          // wait for its queued recovery writes to commit before closing. If a
+          // recovery database cannot be confirmed, discard it so disk wins.
+          const recoveries = await Promise.all(
+            [...docs.values()].map(async (document) => ({
+              document,
+              durable: await flushRecovery(document.persistence),
+            })),
+          );
+          for (const { document, durable } of recoveries)
+            if (!durable) await document.persistence.clearData().catch(() => undefined);
           await window.loom?.completeClose();
         } finally {
           closing = false;

@@ -14,6 +14,7 @@ import { reconcile, textChanges } from './reconcile';
 import { imageMime } from '../../domain/images';
 import { externalReferenceExtension } from '../../domain/attachments';
 import { imageBytesMatch, validateImage } from '../agents/images';
+import { isSensitivePath } from '../../domain/sensitive';
 import { atomicReplace, renameWithRetry } from '../../fs-atomic';
 import { createTwoFilesPatch } from 'diff';
 import type {
@@ -23,7 +24,16 @@ import type {
   HistoryFile,
 } from '../../contracts/history';
 import { HistoryStore } from './history';
-type DiskFile = { text: string | null; inode: string; revision: string };
+import {
+  detectLineEnding,
+  encodeNewlines,
+  hasLoneCarriageReturn,
+  migrateCrlfText,
+  normalizeNewlines,
+  type LineEnding,
+} from '../../domain/newlines';
+export { detectLineEnding, encodeNewlines, normalizeNewlines, type LineEnding };
+type DiskFile = { text: string | null; inode: string; revision: string; eol?: LineEnding };
 type CachedDiskFile = { signature: string; file: DiskFile };
 type IndexInput = { id: string; path: string; binary: boolean; state: number[] };
 type RecordFile = {
@@ -38,6 +48,7 @@ type RecordFile = {
   disk: string | null;
   diskKind?: 'text' | 'binary' | 'missing';
   diskRevision?: string | null;
+  eol?: LineEnding;
   /** Hash of the local Yjs text, invalidated by the document's update event. */
   contentRevision?: string;
   /** Baseline hash keyed by value so snapshots do not re-hash unchanged files. */
@@ -76,6 +87,7 @@ export class ProjectService {
   private historyDirty = false;
   private historyLastAt = 0;
   private historyLastDigest = '';
+  private historyProtect: string | undefined;
   constructor(
     readonly store: MetadataStore,
     private readonly history?: HistoryStore,
@@ -136,6 +148,54 @@ export class ProjectService {
     if (!doc) {
       doc = new Y.Doc();
       if (file.state.length) Y.applyUpdate(doc, Uint8Array.from(file.state));
+      const live = doc.getText('source');
+      const persisted = live.toString();
+      const oldBaseline = file.baseline;
+      const oldDisk = file.disk;
+      // Projects persisted before line-ending canonicalization stored CRLF in
+      // Yjs. Delete only the CR characters of CRLF pairs: the renderer may run
+      // the same migration on a copy sharing these Yjs item IDs, and identical
+      // deletions converge instead of duplicating the document.
+      if (migrateCrlfText(live)) {
+        file.state = Array.from(Y.encodeStateAsUpdate(doc));
+        file.contentRevision = hash(live.toString());
+      }
+      // Older mixed states can carry CRLF in the persisted baseline/disk while
+      // the Yjs state is already LF. Normalize those independently so equality
+      // checks do not report a false conflict. Mixed/lone-CR metadata is left
+      // verbatim so a partial migration never invents a conflict.
+      let normalizedMetadata = false;
+      if (
+        !hasLoneCarriageReturn(persisted) &&
+        file.baseline !== null &&
+        !hasLoneCarriageReturn(file.baseline) &&
+        file.baseline.includes('\r')
+      ) {
+        file.baseline = normalizeNewlines(file.baseline);
+        normalizedMetadata = true;
+      }
+      if (
+        !hasLoneCarriageReturn(persisted) &&
+        file.disk !== null &&
+        !hasLoneCarriageReturn(file.disk) &&
+        file.disk.includes('\r')
+      ) {
+        file.disk = normalizeNewlines(file.disk);
+        normalizedMetadata = true;
+      }
+      if (normalizedMetadata) {
+        delete file.baselineRevision;
+        // The baseline/disk normalization may be the only canonicalization this
+        // old state needed; refresh the content hash cache from the live text.
+        file.contentRevision = hash(live.toString());
+      }
+      // Keep the original disk encoding when any persisted source reveals it.
+      if (!hasLoneCarriageReturn(persisted) && persisted.includes('\r\n'))
+        file.eol = detectLineEnding(persisted);
+      else if (oldBaseline && !hasLoneCarriageReturn(oldBaseline) && oldBaseline.includes('\r\n'))
+        file.eol = detectLineEnding(oldBaseline);
+      else if (oldDisk && !hasLoneCarriageReturn(oldDisk) && oldDisk.includes('\r\n'))
+        file.eol = detectLineEnding(oldDisk);
       // Every local, agent and filesystem mutation flows through Yjs. Keep the
       // content hash cache honest without comparing whole documents on refresh.
       doc.on('update', () => {
@@ -171,6 +231,7 @@ export class ProjectService {
     }
   }
   private setText(file: RecordFile, text: string, explicit = false): boolean {
+    text = normalizeNewlines(text);
     const doc = this.doc(file);
     const live = doc.getText('source');
     const old = live.toString();
@@ -281,6 +342,7 @@ export class ProjectService {
         return;
       }
       let text: string | null = null;
+      let eol: LineEnding = '\n';
       let revision = `stat:${stat.size}:${Number(stat.mtimeNs) / 1e6}:${Number(stat.ctimeNs) / 1e6}`;
       let stable = true;
       if (stat.size <= BigInt(MAX_FILE)) {
@@ -288,7 +350,10 @@ export class ProjectService {
         revision = hash(bytes);
         try {
           const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-          if (!decoded.includes('\0')) text = decoded;
+          if (!decoded.includes('\0')) {
+            eol = detectLineEnding(decoded);
+            text = normalizeNewlines(decoded);
+          }
         } catch {
           /* Binary assets stay on disk. */
         }
@@ -296,7 +361,7 @@ export class ProjectService {
         stable = signature(await statFile(job.path)) === stamp;
       }
       results[index] = {
-        file: { text, revision, inode: `${stat.dev}:${stat.ino}` },
+        file: { text, revision, inode: `${stat.dev}:${stat.ino}`, eol },
         signature: stable ? stamp : undefined,
       };
     };
@@ -353,6 +418,7 @@ export class ProjectService {
       return result;
     }
     let text: string | null = null;
+    let eol: LineEnding = '\n';
     let revision = `stat:${stat.size}:${Number(stat.mtimeNs) / 1e6}:${Number(stat.ctimeNs) / 1e6}`;
     let stable = true;
     if (stat.size <= BigInt(MAX_FILE)) {
@@ -360,7 +426,10 @@ export class ProjectService {
       revision = hash(bytes);
       try {
         const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-        if (!decoded.includes('\0')) text = decoded;
+        if (!decoded.includes('\0')) {
+          eol = detectLineEnding(decoded);
+          text = normalizeNewlines(decoded);
+        }
       } catch {
         /* Binary assets stay on disk. */
       }
@@ -369,7 +438,7 @@ export class ProjectService {
         `${after.dev}:${after.ino}:${after.size}:${after.mtimeNs}:${after.ctimeNs}:${after.mode}` ===
         stamp;
     }
-    const found = { text, revision, inode: `${stat.dev}:${stat.ino}` };
+    const found = { text, revision, inode: `${stat.dev}:${stat.ino}`, eol };
     result.set(file.path, found);
     if (stable) this.scanCache.set(file.path, { signature: stamp, file: found });
     return result;
@@ -740,6 +809,15 @@ export class ProjectService {
       const diskRevision = found?.revision ?? null;
       if (file.diskRevision !== diskRevision) changed = true;
       file.diskRevision = diskRevision;
+      // Line endings are presentation, not content: both sides are canonical LF,
+      // so only the preferred disk encoding follows the file we just observed.
+      if (found && found.text !== null) {
+        const eol = found.eol ?? '\n';
+        if (file.eol !== eol) {
+          file.eol = eol;
+          changed = true;
+        }
+      }
       // Binary assets cannot be merged. If the file exists on disk, that copy is
       // authoritative, so a transient missing observation (for example while an
       // external build rewrites its PDF) must not leave a permanent conflict.
@@ -752,6 +830,7 @@ export class ProjectService {
           file.conflict = false;
           file.baseline = found.text;
           file.disk = found.text;
+          file.eol = found.eol ?? '\n';
           file.inode = found.inode;
           this.setText(file, found.text, true);
           changed = true;
@@ -862,6 +941,7 @@ export class ProjectService {
         disk: found.text,
         diskKind: found.text === null ? 'binary' : 'text',
         diskRevision: found.revision,
+        eol: found.eol ?? '\n',
       };
       if (found.text !== null) this.setText(file, found.text);
       this.project.files.push(file);
@@ -932,8 +1012,9 @@ export class ProjectService {
 
   private async save(file: RecordFile, source: 'human' | 'agent' = 'human'): Promise<void> {
     if (file.binary || file.deleted || file.conflict) return;
-    const text = this.doc(file).getText('source').toString();
+    const text = normalizeNewlines(this.doc(file).getText('source').toString());
     if (text === file.baseline) return;
+    const eol = file.eol ?? '\n';
     const target = await this.safe(file.path);
     let bytes: Buffer | null = null;
     try {
@@ -941,23 +1022,32 @@ export class ProjectService {
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
     }
-    const expected = file.overrideHash ?? (file.baseline === null ? null : hash(file.baseline));
+    // Prefer the raw hash of the disk state the baseline was observed from.
+    // This is exact for CRLF and mixed-EOL files, where re-encoding the
+    // canonical baseline with a single EOL would invent a false conflict.
+    const expected =
+      file.overrideHash ??
+      file.diskRevision ??
+      (file.baseline === null ? null : hash(encodeNewlines(file.baseline, eol)));
     const diskHash = bytes === null ? null : hash(bytes);
     if (diskHash !== expected) {
       file.conflict = true;
       file.diskRevision = diskHash;
-      file.disk = bytes?.toString('utf8') ?? null;
+      const decoded = bytes === null ? null : bytes.toString('utf8');
+      file.disk = decoded === null ? null : normalizeNewlines(decoded);
+      if (decoded !== null) file.eol = detectLineEnding(decoded);
       this.persist();
       this.scheduleHistoryCheckpoint();
       return;
     }
     if (source === 'human') this.onHumanWrite?.(file.path);
     this.persist();
+    const written = Buffer.from(encodeNewlines(text, eol), 'utf8');
     const temp = join(dirname(target), `.loom-save-${randomUUID()}`);
     try {
       const handle = await fs.open(temp, 'wx', 0o600);
       try {
-        await handle.writeFile(text, 'utf8');
+        await handle.writeFile(written);
         await handle.sync();
       } finally {
         await handle.close();
@@ -978,7 +1068,9 @@ export class ProjectService {
       if ((latest === null ? null : hash(latest)) !== diskHash) {
         file.conflict = true;
         file.diskRevision = latest === null ? null : hash(latest);
-        file.disk = latest?.toString('utf8') ?? null;
+        const decoded = latest === null ? null : latest.toString('utf8');
+        file.disk = decoded === null ? null : normalizeNewlines(decoded);
+        if (decoded !== null) file.eol = detectLineEnding(decoded);
         this.persist();
         return;
       }
@@ -991,7 +1083,7 @@ export class ProjectService {
       }
       delete file.overrideHash;
       file.diskKind = 'text';
-      file.diskRevision = hash(text);
+      file.diskRevision = hash(written);
       file.baseline = text;
       file.disk = text;
       const stat = await fs.stat(target);
@@ -1023,15 +1115,17 @@ export class ProjectService {
       this.loadedId = command.fileId;
       const file = this.project.files.find((f) => f.id === command.fileId);
       if (!file || file.binary) throw new Error('Text file is unavailable.');
+      const baseline = command.baseline === null ? null : normalizeNewlines(command.baseline);
+      const text = normalizeNewlines(command.text);
       Y.applyUpdate(this.doc(file), Uint8Array.from(command.update));
-      if (command.baseline !== file.baseline && command.text !== command.baseline) {
-        const merged = reconcile(
-          command.baseline ?? '',
-          command.text,
-          file.baseline ?? '',
-          DIFF_BUDGET,
-        );
-        const applied = this.setText(file, merged ?? command.text);
+      // A stale renderer or IndexedDB recovery update can still insert CRLF into
+      // an otherwise canonical Y.Text. Normalize the live document before any
+      // offset-sensitive reconcile/save so Yjs indexes and editor offsets agree.
+      const live = this.text(file);
+      if (live.includes('\r')) this.setText(file, normalizeNewlines(live), true);
+      if (baseline !== file.baseline && text !== baseline) {
+        const merged = reconcile(baseline ?? '', text, file.baseline ?? '', DIFF_BUDGET);
+        const applied = this.setText(file, merged ?? text);
         if (merged === null || !applied) {
           file.conflict = true;
           file.disk = file.baseline;
@@ -1135,12 +1229,18 @@ export class ProjectService {
       if (command.type === 'restore') {
         if (!file.deleted && !(file.conflict && file.diskKind === 'missing' && file.recovery))
           throw new Error('This file has no deleted recovery copy.');
-        const bytes =
-          file.recovery ?? Array.from(Buffer.from(this.doc(file).getText('source').toString()));
+        const bytes = Buffer.from(
+          file.recovery ?? Array.from(Buffer.from(this.doc(file).getText('source').toString())),
+        );
         await fs.mkdir(dirname(await this.safe(file.path)), { recursive: true });
-        await fs.writeFile(await this.safe(file.path), Uint8Array.from(bytes), { flag: 'wx' });
+        await fs.writeFile(await this.safe(file.path), bytes, { flag: 'wx' });
+        const decoded = bytes.toString('utf8');
         file.deleted = false;
-        file.baseline = file.binary ? null : Buffer.from(bytes).toString('utf8');
+        file.eol = file.binary ? '\n' : detectLineEnding(decoded);
+        file.baseline = file.binary ? null : normalizeNewlines(decoded);
+        file.disk = file.baseline;
+        file.diskKind = file.binary ? 'binary' : 'text';
+        file.diskRevision = hash(bytes);
         file.conflict = false;
       }
       if (command.type === 'resolve') {
@@ -1301,7 +1401,7 @@ export class ProjectService {
     };
   }
   /** Internal agent recovery boundary. Call only within run(), after renderer flush. */
-  async agentFiles(projectId: string): Promise<Map<string, Buffer>> {
+  async agentFiles(projectId: string, includeSensitivePaths = false): Promise<Map<string, Buffer>> {
     this.assertProject(projectId);
     // Cache-backed observation discovers files the agent created or removed
     // without re-reading unchanged content.
@@ -1310,6 +1410,14 @@ export class ProjectService {
     let total = 0;
     for (const file of this.project!.files) {
       if (file.deleted || (file.binary && file.diskKind === 'missing')) continue;
+      // Credentials are never copied into agent recovery snapshots or exposed
+      // to the review UI, even if the native harness can see them on disk.
+      // Export preflight needs the path so it can list the file as excluded,
+      // but it must not read or carry the secret bytes.
+      if (isSensitivePath(file.path)) {
+        if (includeSensitivePaths) result.set(file.path, Buffer.alloc(0));
+        continue;
+      }
       const target = await this.safe(file.path);
       let bytes: Buffer;
       try {
@@ -1371,14 +1479,30 @@ export class ProjectService {
         this.persist();
       }
     } else {
+      // Buffer from a caller may be canonical LF. Preserve the target file's
+      // existing disk encoding when it is a text file, and encode before the
+      // write rather than letting a revert silently convert CRLF to LF.
+      let writeBytes = desired;
+      if (file && !file.binary) {
+        try {
+          const decoded = new TextDecoder('utf-8', { fatal: true }).decode(desired);
+          if (!decoded.includes('\0'))
+            writeBytes = Buffer.from(
+              encodeNewlines(decoded, file.eol ?? detectLineEnding(decoded)),
+              'utf8',
+            );
+        } catch {
+          /* Binary recovery. */
+        }
+      }
       await fs.mkdir(dirname(target), { recursive: true });
-      if (!current) await fs.writeFile(target, desired, { flag: 'wx' });
+      if (!current) await fs.writeFile(target, writeBytes, { flag: 'wx' });
       else {
         const temp = join(dirname(target), `.loom-save-${randomUUID()}`);
         try {
           const handle = await fs.open(temp, 'wx', 0o600);
           try {
-            await handle.writeFile(desired);
+            await handle.writeFile(writeBytes);
             await handle.sync();
           } finally {
             await handle.close();
@@ -1400,8 +1524,11 @@ export class ProjectService {
       if (file) {
         let text: string | null = null;
         try {
-          const decoded = new TextDecoder('utf-8', { fatal: true }).decode(desired);
-          if (!decoded.includes('\0')) text = decoded;
+          const decoded = new TextDecoder('utf-8', { fatal: true }).decode(writeBytes);
+          if (!decoded.includes('\0')) {
+            text = normalizeNewlines(decoded);
+            file.eol = detectLineEnding(decoded);
+          }
         } catch {
           /* Binary recovery. */
         }
@@ -1446,10 +1573,13 @@ export class ProjectService {
     kind: CheckpointKind,
     label?: string,
     force = false,
+    protectCheckpointId?: string,
   ): Promise<HistoryCheckpoint | null> {
     const projectId = this.project?.id;
     if (!this.history || !projectId) return Promise.resolve(null);
-    const next = this.historyQueue.then(() => this.writeCheckpoint(projectId, kind, label, force));
+    const next = this.historyQueue.then(() =>
+      this.writeCheckpoint(projectId, kind, label, force, protectCheckpointId),
+    );
     this.historyQueue = next.catch(() => {});
     return next;
   }
@@ -1459,19 +1589,45 @@ export class ProjectService {
     kind: CheckpointKind,
     label: string | undefined,
     force: boolean,
+    protectCheckpointId?: string,
   ): Promise<HistoryCheckpoint | null> {
     if (!this.history || !this.project || this.project.id !== projectId) return null;
     if (!force && kind === 'autosave' && Date.now() - this.historyLastAt < 60000) return null;
     const entries: Array<{ path: string; hash: string; binary: boolean; size: number }> = [];
+    // A safety checkpoint is the rollback copy. Verify existing blobs by
+    // content, not just size, and repair a damaged one from current bytes.
+    const verifyExisting = kind === 'restore';
+    const usableSize = async (contentHash: string): Promise<number | null> => {
+      const size = this.history!.blobSize(contentHash);
+      if (size === null || !(await this.history!.hasBlob(contentHash))) return null;
+      if (verifyExisting) {
+        try {
+          await this.history!.verifyBlob(contentHash);
+        } catch {
+          return null;
+        }
+      }
+      return size;
+    };
     for (const file of this.project.files) {
-      if (file.deleted) continue;
+      if (isSensitivePath(file.path)) continue;
+      if (file.deleted) {
+        // Deleting a file stores its bytes only in `recovery`. A safety
+        // checkpoint taken before restoring an older copy must include those
+        // bytes, otherwise the newer deletion is unrecoverable.
+        if (!file.recovery) continue;
+        const bytes = Buffer.from(file.recovery);
+        const contentHash = hash(bytes);
+        const existing = await usableSize(contentHash);
+        const size = existing ?? (await this.history.putBlob(contentHash, bytes));
+        entries.push({ path: file.path, hash: contentHash, binary: file.binary, size });
+        continue;
+      }
       if (file.binary) {
         if (file.diskKind === 'missing') continue;
         let contentHash = file.diskRevision ?? '';
         let size =
-          contentHash && !contentHash.startsWith('stat:')
-            ? this.history.blobSize(contentHash)
-            : null;
+          contentHash && !contentHash.startsWith('stat:') ? await usableSize(contentHash) : null;
         if (size === null) {
           const bytes = await fs.readFile(await this.safe(file.path));
           contentHash = hash(bytes);
@@ -1481,9 +1637,10 @@ export class ProjectService {
         entries.push({ path: file.path, hash: contentHash, binary: true, size });
       } else {
         const contentHash = this.localRevision(file);
-        let size = this.history.blobSize(contentHash);
-        if (size === null)
-          size = await this.history.putBlob(contentHash, Buffer.from(this.text(file), 'utf8'));
+        const existing = await usableSize(contentHash);
+        const size =
+          existing ??
+          (await this.history.putBlob(contentHash, Buffer.from(this.text(file), 'utf8')));
         entries.push({ path: file.path, hash: contentHash, binary: false, size });
       }
     }
@@ -1491,7 +1648,14 @@ export class ProjectService {
     if (!this.project || this.project.id !== projectId) return null;
     const digest = hash(JSON.stringify(entries));
     if (digest === this.historyLastDigest) return null;
-    const checkpoint = await this.history.create(projectId, kind, label ?? kind, digest, entries);
+    const checkpoint = await this.history.create(
+      projectId,
+      kind,
+      label ?? kind,
+      digest,
+      entries,
+      protectCheckpointId ?? this.historyProtect,
+    );
     this.historyLastDigest = digest;
     this.historyLastAt = checkpoint.createdAt;
     this.historyDirty = false;
@@ -1514,12 +1678,14 @@ export class ProjectService {
 
   historyFiles(projectId: string, checkpointId: string): HistoryFile[] {
     this.historyCheckpoint(projectId, checkpointId);
-    return this.history!.files(checkpointId);
+    return this.history!.files(checkpointId).filter((file) => !isSensitivePath(file.path));
   }
 
   async historyDiff(projectId: string, checkpointId: string, path: string): Promise<HistoryDiff> {
     this.assertProject(projectId);
     if (!this.history) throw new Error('Version history is unavailable.');
+    if (isSensitivePath(path))
+      throw new Error('Sensitive files are not included in version history.');
     if (!this.history.get(projectId, checkpointId))
       throw new Error('This checkpoint is no longer available.');
     const entry = this.history.files(checkpointId).find((file) => file.path === path);
@@ -1527,7 +1693,7 @@ export class ProjectService {
     const before = await this.history.readBlob(entry.hash);
     const current = this.project!.files.find((file) => file.path === path && !file.deleted);
     if (entry.binary || current?.binary) return { path, binary: true, text: '', truncated: false };
-    const beforeText = before.toString('utf8');
+    const beforeText = normalizeNewlines(before.toString('utf8'));
     const afterText = current ? this.text(current) : '';
     const patch = createTwoFilesPatch(
       `a/${path}`,
@@ -1552,38 +1718,111 @@ export class ProjectService {
     if (!this.history) throw new Error('Version history is unavailable.');
     const checkpoint = this.history.get(projectId, checkpointId);
     if (!checkpoint) throw new Error('This checkpoint is no longer available.');
-    const entries = this.history.files(checkpointId);
+    const entries = this.history
+      .files(checkpointId)
+      .filter((entry) => !isSensitivePath(entry.path));
     if (!entries.length) throw new Error('This checkpoint has no files to restore.');
-    await this.checkpointHistory('restore', 'Before restore', true);
-    for (const entry of entries) {
-      const bytes = await this.history.readBlob(entry.hash);
-      const target = await this.safe(entry.path);
-      await fs.mkdir(dirname(target), { recursive: true });
-      await atomicReplace(target, bytes, '.loom-history-');
-      const file = this.project!.files.find(
-        (candidate) => candidate.path === entry.path && !candidate.deleted,
+
+    const previousProtect = this.historyProtect;
+    this.historyProtect = checkpointId;
+    try {
+      // Refresh first so the safety checkpoint describes the disk the restore is
+      // about to replace, not a stale watcher observation. Then require all local
+      // writing to be saved/resolved: a text conflict means disk content exists
+      // only on disk, and a before-restore checkpoint cannot represent both sides.
+      await this.refresh();
+      const targets = new Set(entries.map((entry) => entry.path));
+      const blocked = this.project!.files.find(
+        (file) =>
+          !file.deleted &&
+          targets.has(file.path) &&
+          !isSensitivePath(file.path) &&
+          ((file.conflict && file.disk !== null) ||
+            (!file.binary && !file.conflict && this.text(file) !== file.baseline)),
       );
-      if (!file) continue;
-      file.deleted = false;
-      file.conflict = false;
-      file.binary = entry.binary;
-      if (entry.binary) {
-        file.baseline = null;
-        file.disk = null;
-        file.diskKind = 'binary';
-        file.diskRevision = entry.hash;
-      } else {
-        const text = bytes.toString('utf8');
-        this.setText(file, text, true);
-        file.baseline = text;
-        file.disk = text;
-        file.diskKind = 'text';
-        file.diskRevision = hash(bytes);
+      if (blocked)
+        throw new Error(
+          `Save or resolve all writing before restoring a checkpoint (${blocked.path}).`,
+        );
+
+      // Verify every blob and target boundary before the first write. A missing or
+      // corrupt later blob must not leave earlier files half-restored. Snapshot
+      // the target hashes too so an external write during the restore aborts
+      // instead of being overwritten without a recovery copy.
+      const expectedDisk = new Map<string, string | null>();
+      for (const entry of entries) {
+        await this.history.verifyBlob(entry.hash);
+        const target = await this.safe(entry.path);
+        try {
+          if ((await fs.lstat(target)).isDirectory())
+            throw new Error(`Cannot restore ${entry.path}: a folder is in the way.`);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        }
+        let current: Buffer | null = null;
+        try {
+          current = await fs.readFile(target);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        }
+        expectedDisk.set(entry.path, current === null ? null : hash(current));
       }
+
+      await this.checkpointHistory('restore', 'Before restore', true, checkpointId);
+      for (const entry of entries) {
+        const raw = await this.history.readBlob(entry.hash);
+        const target = await this.safe(entry.path);
+        let current: Buffer | null = null;
+        try {
+          current = await fs.readFile(target);
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        }
+        if ((current === null ? null : hash(current)) !== expectedDisk.get(entry.path))
+          throw new Error(
+            `Restore stopped because ${entry.path} changed. The before-restore checkpoint is available.`,
+          );
+        const existing = this.project!.files.find(
+          (candidate) => candidate.path === entry.path && !candidate.deleted,
+        );
+        const record =
+          existing ?? this.project!.files.find((candidate) => candidate.path === entry.path);
+        const rawText = entry.binary ? null : raw.toString('utf8');
+        const text = rawText === null ? null : normalizeNewlines(rawText);
+        // New checkpoint blobs are canonical LF, so prefer the current file's
+        // EOL; old CRLF blobs still reveal their original encoding.
+        const eol: LineEnding =
+          text === null
+            ? '\n'
+            : (record?.eol ?? (detectLineEnding(rawText!) === '\r\n' ? '\r\n' : '\n'));
+        const bytes = text === null ? raw : Buffer.from(encodeNewlines(text, eol), 'utf8');
+        await fs.mkdir(dirname(target), { recursive: true });
+        await atomicReplace(target, bytes, '.loom-history-');
+        if (!record) continue;
+        delete record.overrideHash;
+        record.deleted = false;
+        record.conflict = false;
+        record.binary = entry.binary;
+        if (entry.binary) {
+          record.baseline = null;
+          record.disk = null;
+          record.diskKind = 'binary';
+          record.diskRevision = hash(bytes);
+        } else {
+          record.eol = eol;
+          this.setText(record, text!, true);
+          record.baseline = text;
+          record.disk = text;
+          record.diskKind = 'text';
+          record.diskRevision = hash(bytes);
+        }
+      }
+      await this.refresh(false);
+      this.persist();
+      await this.checkpointHistory('restore', `Restored ${checkpoint.label}`, true);
+    } finally {
+      this.historyProtect = previousProtect;
     }
-    await this.refresh(false);
-    this.persist();
-    await this.checkpointHistory('restore', `Restored ${checkpoint.label}`, true);
   }
 
   /** Cheap digest of everything the renderer presents; content is not included. */

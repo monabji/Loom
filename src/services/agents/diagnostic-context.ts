@@ -1,6 +1,7 @@
 import type { AgentWorkspaceContext } from '../../contracts/agent';
 import type { BuildState, LatexDiagnostic } from '../../contracts/latex';
 import type { BuildInput } from '../latex/builds';
+import { isSensitivePath } from '../../domain/sensitive';
 
 // Only paper diagnostics enter this context, never environment variables,
 // connection configuration, private harness logs, or unrelated project files.
@@ -33,7 +34,9 @@ export function diagnosticContext(
   const diagnostics = (items: LatexDiagnostic[]) =>
     items.slice(0, 20).map((item) => ({
       ...item,
-      path: context.files.some((file) => file.path === item.path) ? item.path : null,
+      path: context.files.some((file) => file.path === item.path && !isSensitivePath(file.path))
+        ? item.path
+        : null,
       message: clean(item.message, 1000),
     }));
   // Include errors before warnings when the compiler reports many messages.
@@ -51,7 +54,9 @@ export function diagnosticContext(
   const locations = [...buildDiagnostics, ...(editorDiagnostics?.items ?? [])].filter(
     (item) => item.path,
   );
-  const activeFile = context.files.find((file) => file.path === observed?.activeFile)?.path ?? null;
+  const activeFile =
+    context.files.find((file) => file.path === observed?.activeFile && !isSensitivePath(file.path))
+      ?.path ?? null;
   if (activeFile)
     locations.push({ path: activeFile, line: 1, column: 0, severity: 'info', message: '' });
   const seen = new Set<string>();
@@ -60,7 +65,8 @@ export function diagnosticContext(
     if (excerpts.length >= 5) break;
     const file = context.files.find((file) => file.path === location.path);
     // Never incidentally include .env, credentials, binaries, or arbitrary assets.
-    if (!file?.text || !/\.(tex|bib|sty|cls)$/.test(file.path)) continue;
+    if (!file?.text || isSensitivePath(file.path) || !/\.(tex|bib|sty|cls)$/.test(file.path))
+      continue;
     const line = Math.max(1, location.line);
     const key = `${file.path}:${line}`;
     if (seen.has(key)) continue;

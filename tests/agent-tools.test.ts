@@ -79,3 +79,73 @@ it('exposes authenticated bounded project/build MCP tools without a model execut
     await rm(dir, { recursive: true, force: true });
   }
 }, 40000);
+
+it('rejects credential paths and hides sensitive files from paper listings', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'loom-mcp-sensitive-')),
+    root = join(dir, 'paper');
+  await mkdir(root);
+  await writeFile(
+    join(root, 'main.tex'),
+    '\\documentclass{article}\n\\begin{document}\nSynthetic.\n\\end{document}\n',
+  );
+  const store = new MetadataStore(join(dir, 'data')),
+    projects = new ProjectService(store);
+  await projects.open(root);
+  const projectId = projects.snapshot().id,
+    builds = new BuildService(projects, join(dir, 'builds')),
+    tools = await new AgentTools(projects, builds, projectId, {
+      canMutate: () => true,
+      save: async () => projects.snapshot().sourceRevision ?? '',
+    }).start();
+  const call = async (name: string, args: unknown = {}) => {
+    const response = await fetch(tools.url, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + tools.token },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name, arguments: args },
+      }),
+    });
+    return (await response.json()).result;
+  };
+  try {
+    for (const path of [
+      '.env',
+      '.env.local',
+      'id_rsa',
+      'credentials.json',
+      'keys/server.pem',
+      'secrets/notes.tex',
+    ]) {
+      for (const name of ['paper_create_file', 'paper_delete_file']) {
+        const result = await call(
+          name,
+          name === 'paper_create_file' ? { path, text: 'x' } : { path },
+        );
+        expect(result.isError).toBe(true);
+        expect(result.content[0].text).toContain('Sensitive files are not paper files.');
+      }
+    }
+    expect((await call('paper_create_file', { path: 'notes.tex', text: 'Notes.' })).isError).toBe(
+      undefined,
+    );
+    expect(
+      (await call('paper_create_file', { path: '.env.example', text: 'TOKEN=' })).isError,
+    ).toBe(undefined);
+    await writeFile(join(root, '.env'), 'SECRET=synthetic');
+    await mkdir(join(root, 'secrets'));
+    await writeFile(join(root, 'secrets', 'fake.tex'), '\\documentclass{article}');
+    const listed = JSON.parse((await call('paper_files')).content[0].text);
+    const paths = listed.files.map((file: { path: string }) => file.path);
+    expect(paths).toContain('notes.tex');
+    expect(paths).toContain('.env.example');
+    expect(paths).not.toContain('.env');
+    expect(listed.mainCandidates).not.toContain('secrets/fake.tex');
+  } finally {
+    await tools.close();
+    store.close();
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 40000);

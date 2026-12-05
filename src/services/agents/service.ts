@@ -55,6 +55,7 @@ export class AgentService {
   private tools: AgentTools | null = null;
   private connections = new Map<HarnessKind, Connection>();
   private persisted = '';
+  onInterrupted?: (projectId: string) => void;
   private saveWaiter: {
     id: string;
     resolve: (revision: string) => void;
@@ -494,6 +495,7 @@ export class AgentService {
           'Agent connection interrupted. Reconnect to recover the conversation and review partial changes.';
         s.permissions = [];
         s.questions = [];
+        this.onInterrupted?.(s.projectId);
         // Keep the request unsettled until native execution is known to have stopped.
       };
       s.version = adapter.version;

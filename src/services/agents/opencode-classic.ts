@@ -2,6 +2,7 @@ import { createClient } from '@opencode-ai/sdk/v2/gen/client';
 import { basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { imageMime } from '../../domain/images';
+import { sensitiveAllowGlobs, sensitivePathGlobs } from '../../domain/sensitive';
 import { openCodeExecution } from './evidence';
 import { agentRequestError } from './request-error';
 import type { AgentMessage, AgentModel, AgentSettings } from '../../contracts/agent';
@@ -225,7 +226,7 @@ export class OpenCodeClassicAdapter implements HarnessAdapter {
   ) {
     if (settings) {
       const mode = settings.permissionMode;
-      const readRules = ['read', 'glob', 'grep', 'list', 'question'].map((permission) => ({
+      const readRules = ['read', 'glob', 'list', 'question'].map((permission) => ({
         permission,
         pattern: '*',
         action: 'allow',
@@ -236,6 +237,9 @@ export class OpenCodeClassicAdapter implements HarnessAdapter {
           : [
               { permission: '*', pattern: '*', action: 'ask' },
               ...readRules,
+              // Grep searches content but is permissioned by expression, not
+              // path, so it must not inherit the broad read allow.
+              { permission: 'grep', pattern: '*', action: 'ask' },
               ...(mode === 'auto-accept-edits' || mode === 'auto'
                 ? ['edit', 'write'].map((permission) => ({
                     permission,
@@ -243,6 +247,21 @@ export class OpenCodeClassicAdapter implements HarnessAdapter {
                     action: 'allow',
                   }))
                 : []),
+              { permission: 'external_directory', pattern: '*', action: 'ask' },
+              ...sensitivePathGlobs.flatMap((pattern) =>
+                ['read', 'edit', 'write'].map((permission) => ({
+                  permission,
+                  pattern,
+                  action: 'deny',
+                })),
+              ),
+              ...sensitiveAllowGlobs.flatMap((pattern) =>
+                ['read', 'edit', 'write'].map((permission) => ({
+                  permission,
+                  pattern,
+                  action: 'allow',
+                })),
+              ),
             ];
       await this.request('PATCH', this.path(id), { permission });
     }

@@ -1,3 +1,4 @@
+import { chromiumSandbox } from './helpers/sandbox';
 import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -18,7 +19,7 @@ async function launch() {
       `--user-data-dir=${join(dir, 'data')}`,
     ],
     env,
-    chromiumSandbox: true,
+    chromiumSandbox,
   });
   page = await app.firstWindow();
   await expect(page.getByRole('heading', { name: 'Your projects', exact: true })).toBeVisible();

@@ -11,6 +11,11 @@ const context = {
       text: '\\documentclass{article}\n\\begin{document}\n\\UndefinedCommand\n\\end{document}',
     },
     { id: 'env', path: '.env', text: 'CREDENTIAL=do-not-include' },
+    {
+      id: 'secret',
+      path: 'secrets/notes.tex',
+      text: '\\section{Secret}\\UndefinedSecret',
+    },
   ],
 } as BuildInput;
 const state = {
@@ -100,6 +105,13 @@ it('bounds logs and snippets, redacts credentials, excludes unrelated or outside
           column: 0,
           severity: 'error' as const,
           message: 'File not found.',
+        },
+        {
+          path: 'secrets/notes.tex',
+          line: 1,
+          column: 0,
+          severity: 'error' as const,
+          message: 'Undefined secret command.',
         },
       ],
     },

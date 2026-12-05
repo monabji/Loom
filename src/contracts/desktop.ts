@@ -32,6 +32,7 @@ export const channels = {
   chooseFile: 'loom:project:choose-file',
   chooseAttachments: 'loom:agent:choose-attachments',
   agent: 'loom:agent:command',
+  agentInterrupted: 'loom:agent:interrupted',
   research: 'loom:research:command',
   openSource: 'loom:research:open-source',
   latex: 'loom:latex:command',
@@ -88,6 +89,8 @@ export const serviceEventSchema = z
 export type ServiceEvent = z.infer<typeof serviceEventSchema>;
 export const projectChangedSchema = z.object({ projectId: z.string().min(1).max(160) }).strict();
 export type ProjectChanged = z.infer<typeof projectChangedSchema>;
+export const agentInterruptedSchema = z.object({ projectId: z.string().min(1).max(160) }).strict();
+export type AgentInterrupted = z.infer<typeof agentInterruptedSchema>;
 
 // No project paths, file access, shell execution, or arbitrary IPC are exposed.
 export const attachmentChoiceSchema = z
@@ -134,6 +137,7 @@ export interface LoomDesktop {
   restartService(): Promise<Result<ServiceStatus>>;
   onServiceEvent(listener: (event: ServiceEvent) => void): () => void;
   onProjectChanged(listener: (event: ProjectChanged) => void): () => void;
+  onAgentInterrupted(listener: (event: AgentInterrupted) => void): () => void;
   openDiagnostics(): Promise<void>;
   history(command: HistoryCommand): Promise<HistoryResult>;
   update(command: UpdateCommand): Promise<UpdateResult>;
@@ -152,6 +156,9 @@ export const serviceMessageSchema = z.discriminatedUnion('type', [
     .object({ type: z.literal('research-result'), id: z.string(), result: researchResultSchema })
     .strict(),
   z.object({ type: z.literal('agent-result'), id: z.string(), result: agentResultSchema }).strict(),
+  z
+    .object({ type: z.literal('agent-interrupted'), projectId: z.string().min(1).max(160) })
+    .strict(),
   z.object({ type: z.literal('latex-result'), id: z.string(), result: latexResultSchema }).strict(),
   z.object({ type: z.literal('git-result'), id: z.string(), result: gitResultSchema }).strict(),
   z

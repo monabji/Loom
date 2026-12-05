@@ -41,6 +41,59 @@ describe('portable source export', () => {
     expect(entries['.env']).toBeUndefined();
   });
 
+  it('excludes credential files while keeping env templates and ordinary lookalike names', () => {
+    const files = new Map([
+      ['main.tex', Buffer.from('\\documentclass{article}')],
+      ['notes.tex', Buffer.from('Notes')],
+      ['environment.tex', Buffer.from('Environment')],
+      ['keynote.tex', Buffer.from('Keynote')],
+      ['credentials.tex', Buffer.from('Credentials')],
+      ['.env.example', Buffer.from('TOKEN=')],
+      ['.env', Buffer.from('TOKEN=synthetic')],
+      ['.env.local', Buffer.from('TOKEN=synthetic')],
+      ['.envrc', Buffer.from('export TOKEN=synthetic')],
+      ['.npmrc', Buffer.from('token=synthetic')],
+      ['id_rsa', Buffer.from('private key')],
+      ['credentials.json', Buffer.from('{}')],
+      ['secrets.json', Buffer.from('{}')],
+      ['service-account-ci.json', Buffer.from('{}')],
+      ['service_account.json', Buffer.from('{}')],
+      ['keys/server.pem', Buffer.from('pem')],
+      ['keys/server.key', Buffer.from('key')],
+      ['certs/bundle.p12', Buffer.from('p12')],
+      ['certs/bundle.pfx', Buffer.from('pfx')],
+    ]);
+    const preflight = sourcePreflight(files, 'revision-sensitive');
+    expect(preflight.included).toEqual([
+      'main.tex',
+      'notes.tex',
+      'environment.tex',
+      'keynote.tex',
+      'credentials.tex',
+      '.env.example',
+    ]);
+    const reasons = new Map(preflight.excluded.map(({ path, reason }) => [path, reason]));
+    for (const path of [
+      '.env',
+      '.env.local',
+      '.envrc',
+      '.npmrc',
+      'id_rsa',
+      'credentials.json',
+      'secrets.json',
+      'service-account-ci.json',
+      'service_account.json',
+      'keys/server.pem',
+      'keys/server.key',
+      'certs/bundle.p12',
+      'certs/bundle.pfx',
+    ])
+      expect(reasons.get(path)).toBe('Sensitive credential file');
+    const entries = unzipSync(sourceArchive(files, 'revision-sensitive').bytes);
+    expect(entries['.env.example']).toBeDefined();
+    expect(entries['.env']).toBeUndefined();
+  });
+
   it('exports a root __proto__ file with its original bytes', () => {
     const files = new Map([
       ['main.tex', Buffer.from('manuscript')],

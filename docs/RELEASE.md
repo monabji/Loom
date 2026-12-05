@@ -14,12 +14,12 @@ This page separates checks the repository can run from checks that need release 
 ## Release steps
 
 1. Merge the release pull request from `staging` into `main`. Wait for CI on `main` to pass.
-2. Check out `main` and confirm the version in `package.json`, for example `0.2.0`.
+2. Check out `main` and confirm the version in `package.json`, for example `0.2.1`.
 3. Create an annotated tag that matches the version, then push it.
 
    ```sh
-   git tag -a v0.2.0 -m "Loom 0.2.0"
-   git push origin v0.2.0
+   git tag -a v0.2.1 -m "Loom 0.2.1"
+   git push origin v0.2.1
    ```
 
 4. The [Release workflow](.github/workflows/release.yml) verifies that the tag matches `package.json`, runs `npm run check`, builds the AppImage, writes a SHA-256 file and publishes the GitHub release with:

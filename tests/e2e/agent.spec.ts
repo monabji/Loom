@@ -1,3 +1,4 @@
+import { chromiumSandbox } from './helpers/sandbox';
 import { defaultBuildSettings } from '../../src/contracts/latex';
 import { resumeFromLibrary } from './helpers/project-library';
 import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
@@ -67,7 +68,7 @@ async function launchElectron() {
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.ELECTRON_RENDERER_URL;
   app = await _electron.launch({
-    chromiumSandbox: true,
+    chromiumSandbox,
     ...(process.env.LOOM_AGENT_PACKAGED === '1'
       ? { executablePath: resolve('release/linux-unpacked/loom') }
       : {}),
