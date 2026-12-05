@@ -4,7 +4,7 @@ import {
   type BuildSettings,
 } from '../../contracts/latex';
 import { constants, promises as fs } from 'node:fs';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import * as Y from 'yjs';
 import { unzipSync } from 'fflate';
@@ -12,6 +12,7 @@ import { relativePath, type ProjectCommand, type ProjectSnapshot } from '../../c
 import { MetadataStore } from './store';
 import { reconcile, textChanges } from './reconcile';
 import { imageMime } from '../../domain/images';
+import { externalReferenceExtension } from '../../domain/attachments';
 import { imageBytesMatch, validateImage } from '../agents/images';
 type DiskFile = { text: string | null; inode: string; revision: string };
 type CachedDiskFile = { signature: string; file: DiskFile };
@@ -336,9 +337,13 @@ export class ProjectService {
     const mime = imageMime(path);
     if (!mime || bytes.length > 10 * 1024 * 1024 || !imageBytesMatch(mime, bytes))
       throw new Error('Choose a PNG, JPEG, GIF or WebP image of at most 10 MiB.');
+    return this.publishImportedFile(path, bytes);
+  }
+  /** Write a new project file atomically; imported files never overwrite paper files. */
+  private async publishImportedFile(path: string, bytes: Buffer) {
     const target = await this.safe(path);
     if (dirname(target) !== this.root)
-      throw new Error('Imported images must be saved in the paper folder.');
+      throw new Error('Imported files must be saved in the paper folder.');
     const temporary = join(this.root, `.loom-save-${randomUUID()}`);
     let file: Awaited<ReturnType<typeof fs.open>> | undefined;
     try {
@@ -388,6 +393,38 @@ export class ProjectService {
       )
         throw new Error('The selected image changed while it was being copied. Choose it again.');
       return await this.saveImage(projectId, path, buffer.subarray(0, offset));
+    } finally {
+      await file.close();
+    }
+  }
+  async importExternalFile(projectId: string, source: string, path: string) {
+    await this.current();
+    if (this.project?.id !== projectId)
+      throw new Error('The open paper changed. Choose the file again.');
+    const extension = externalReferenceExtension(source);
+    if (!extension || extname(path).slice(1).toLowerCase() !== extension)
+      throw new Error('Choose a PDF, Markdown or plain-text reference file.');
+    const file = await fs.open(source, constants.O_RDONLY | constants.O_NONBLOCK);
+    try {
+      const before = await file.stat();
+      if (!before.isFile() || before.size > 32 * 1024 * 1024)
+        throw new Error('Choose a reference file of at most 32 MiB.');
+      const buffer = Buffer.alloc(before.size + 1);
+      let offset = 0;
+      while (offset < buffer.length) {
+        const read = await file.read(buffer, offset, buffer.length - offset, offset);
+        if (!read.bytesRead) break;
+        offset += read.bytesRead;
+      }
+      const after = await file.stat();
+      if (
+        offset !== before.size ||
+        after.size !== before.size ||
+        after.mtimeMs !== before.mtimeMs ||
+        after.ctimeMs !== before.ctimeMs
+      )
+        throw new Error('The selected file changed while it was being copied. Choose it again.');
+      return await this.publishImportedFile(path, buffer.subarray(0, offset));
     } finally {
       await file.close();
     }
@@ -459,6 +496,20 @@ export class ProjectService {
       }
       file.diskKind = found ? (found.text === null ? 'binary' : 'text') : 'missing';
       file.diskRevision = found?.revision ?? null;
+      // Binary assets cannot be merged. If the file exists on disk, that copy is
+      // authoritative, so a transient missing observation (for example while an
+      // external build rewrites its PDF) must not leave a permanent conflict.
+      if (file.binary) {
+        file.conflict = false;
+        if (!found) {
+          file.disk = null;
+          continue;
+        }
+        file.deleted = false;
+        file.inode = found.inode;
+        disk.delete(file.path);
+        continue;
+      }
       if (file.deleted) {
         if (found) {
           disk.delete(file.path);
@@ -475,9 +526,6 @@ export class ProjectService {
       }
       disk.delete(file.path);
       file.inode = found.inode;
-      if (file.binary) {
-        continue;
-      }
       const local = this.doc(file).getText('source').toString();
       file.disk = found.text;
       if (found.text === null) {
@@ -880,7 +928,7 @@ export class ProjectService {
       root: this.root,
       snapshot,
       files: this.project.files
-        .filter((f) => !f.deleted)
+        .filter((f) => !f.deleted && !(f.binary && f.diskKind === 'missing'))
         .map((f) => ({
           id: f.id,
           path: f.path,

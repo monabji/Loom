@@ -18,7 +18,68 @@ it('restricts attachment to explicit loopback origins and rejects unsupported ve
     expect(() => privateEndpoint(url)).toThrow();
   expect(privateEndpoint('http://127.0.0.1:1234')).toBe('http://127.0.0.1:1234');
   expect(supportedVersion('2.2.1')).toBe(true);
-  expect(supportedVersion('2.3.0')).toBe(false);
+  expect(supportedVersion('2.3.0')).toBe(true);
+  expect(supportedVersion('2.3.2')).toBe(true);
+  expect(supportedVersion('2.4.0')).toBe(true);
+  expect(supportedVersion('2.1.9')).toBe(false);
+  expect(supportedVersion('3.0.0')).toBe(false);
+});
+it('waits for a cold OpenCode catalog instead of reporting no models', async () => {
+  let reads = 0;
+  const server = createServer(async (req, res) => {
+    if (
+      req.headers.authorization !==
+      'Basic ' + Buffer.from('opencode:synthetic-password').toString('base64')
+    ) {
+      res.writeHead(401).end();
+      return;
+    }
+    const path = new URL(req.url!, 'http://127.0.0.1').pathname;
+    const value =
+      path === '/api/info'
+        ? { version: '2.3.2' }
+        : path === '/api/model'
+          ? {
+              data:
+                ++reads < 3
+                  ? []
+                  : [
+                      {
+                        id: 'fixture',
+                        providerID: 'synthetic',
+                        name: 'Synthetic model',
+                        enabled: true,
+                        type: 'chat',
+                        capabilities: { tools: true, input: ['text'] },
+                        variants: [],
+                      },
+                    ],
+            }
+          : {};
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(value));
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address();
+  if (!address || typeof address === 'string') throw new Error('Fixture address.');
+  const adapter = new OpenCodeAdapter(`http://127.0.0.1:${address.port}`, 'synthetic-password');
+  try {
+    await adapter.verify();
+    expect(await adapter.models('/synthetic')).toEqual([
+      {
+        id: 'fixture',
+        providerId: 'synthetic',
+        name: 'Synthetic model',
+        images: false,
+        tools: true,
+        reasoningEfforts: [],
+      },
+    ]);
+    expect(reads).toBeGreaterThan(2);
+  } finally {
+    await adapter.close();
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
 });
 it('uses actual structured SDK permission/question bodies, refuses redirects and leaves attached server alive', async () => {
   let version = '2.2.1',

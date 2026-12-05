@@ -959,7 +959,7 @@ export function Workspace() {
                 <button onClick={() => void projects.flush()}>Retry save</button>
               </div>
             </Show>
-            <Show when={projects.file()?.conflict}>
+            <Show when={projects.file()?.conflict && projects.file()?.text !== null}>
               <section class="conflict-panel" aria-label="File conflict">
                 <h3>External changes need review</h3>
                 <p>Your text and the disk version are preserved. Choose which version to keep.</p>
@@ -995,6 +995,25 @@ export function Workspace() {
                   }
                 >
                   Use disk version
+                </button>
+              </section>
+            </Show>
+            <Show when={projects.file()?.conflict && projects.file()?.text === null}>
+              <section class="conflict-panel" aria-label="Asset conflict">
+                <h3>This asset changed on disk</h3>
+                <p>Loom cannot merge binary assets. Use the copy currently on disk to continue.</p>
+                <button
+                  onClick={() =>
+                    void projects.command({
+                      type: 'resolve',
+                      fileId: projects.active(),
+                      choice: 'disk',
+                      disk: projects.file()!.disk,
+                      diskRevision: projects.file()!.diskRevision,
+                    })
+                  }
+                >
+                  Reload asset
                 </button>
               </section>
             </Show>

@@ -409,7 +409,7 @@ export function createAgentWorkspace(
         setError('');
         if (result.value.imported)
           report(
-            `${result.value.imported} image${result.value.imported === 1 ? '' : 's'} copied into this paper.`,
+            `${result.value.imported} file${result.value.imported === 1 ? '' : 's'} copied into this paper.`,
           );
       }
     } finally {

@@ -9,6 +9,7 @@ import type { AgentTurn, AgentChange } from '../../contracts/agent';
 import { ProjectService } from '../project/projects';
 import { reconcile } from '../project/reconcile';
 import { imageMime } from '../../domain/images';
+import { hasUnreviewedSource } from '../../domain/projectState';
 import { imageBytesMatch } from './images';
 
 type RecordTurn = {
@@ -142,7 +143,7 @@ export class AgentChanges {
     const context = this.projects.buildContext(this.projectId);
     if (
       context.snapshot.sourceRevision !== revision ||
-      context.snapshot.files.some((f) => !f.deleted && (!f.saved || f.conflict))
+      context.snapshot.files.some(hasUnreviewedSource)
     )
       throw new Error('Your paper changed while preparing the request. Save and try again.');
     const files = await this.projects.agentFiles(this.projectId);

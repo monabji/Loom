@@ -273,6 +273,31 @@ describe('ordinary projects and persistence', () => {
     );
     expect(await readFile(join(root, 'existing.png'))).toEqual(bytes);
   });
+  it('copies a selected external reference PDF or Markdown file into the paper', async () => {
+    const pdf = Buffer.from('%PDF-1.7\nreference\n');
+    const markdown = '# Notes\nA reference note.\n';
+    const pdfSource = join(dir, 'reference.pdf'),
+      markdownSource = join(dir, 'notes.md');
+    await writeFile(pdfSource, pdf);
+    await writeFile(markdownSource, markdown);
+    const projectId = service.snapshot().id;
+    await service.importExternalFile(projectId, pdfSource, 'loom-import-reference.pdf');
+    await service.importExternalFile(projectId, markdownSource, 'loom-import-notes.md');
+    expect(await readFile(join(root, 'loom-import-reference.pdf'))).toEqual(pdf);
+    expect(await readFile(join(root, 'loom-import-notes.md'), 'utf8')).toBe(markdown);
+    expect(await readFile(pdfSource)).toEqual(pdf);
+    await expect(
+      service.importExternalFile(projectId, pdfSource, 'loom-import-reference.pdf'),
+    ).rejects.toThrow();
+    await expect(service.importExternalFile('wrong', pdfSource, 'other.pdf')).rejects.toThrow(
+      'paper changed',
+    );
+    const unsupported = join(dir, 'manuscript.tex');
+    await writeFile(unsupported, '\\documentclass{article}');
+    await expect(service.importExternalFile(projectId, unsupported, 'other.tex')).rejects.toThrow(
+      'Choose a PDF',
+    );
+  });
   it('accepts a large external rewrite without a conflict when the author has no unsaved edits', async () => {
     const baseline = Array.from({ length: 7000 }, (_, i) => `original ${i}\n`).join('');
     const external = Array.from({ length: 7000 }, (_, i) => `replacement ${i}\n`).join('');
@@ -312,6 +337,32 @@ describe('ordinary projects and persistence', () => {
       disk: external,
     });
     expect(await readFile(join(root, 'large.tex'), 'utf8')).toBe(external);
+  });
+  it('treats a restored binary asset as disk-authoritative instead of a permanent conflict', async () => {
+    const pdf = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a, 0x00, 0x01]);
+    await writeFile(join(root, 'paper.pdf'), pdf);
+    await service.refresh();
+    const id = service.snapshot().files.find((f) => f.path === 'paper.pdf')!.id;
+    await rm(join(root, 'paper.pdf'));
+    await service.refresh();
+    expect(service.snapshot().files.find((f) => f.id === id)).toMatchObject({
+      conflict: false,
+      diskKind: 'missing',
+    });
+    const rewritten = Buffer.from([
+      0x25, 0x50, 0x44, 0x46, 0x2d, 0x31, 0x2e, 0x37, 0x0a, 0x00, 0x02,
+    ]);
+    await writeFile(join(root, 'paper.pdf'), rewritten);
+    await service.refresh();
+    expect(service.snapshot().files.find((f) => f.id === id)).toMatchObject({
+      conflict: false,
+      saved: true,
+      diskKind: 'binary',
+      deleted: false,
+    });
+    expect(service.buildContext(service.snapshot().id).files.map((f) => f.path)).toContain(
+      'paper.pdf',
+    );
   });
   it('changes build freshness for unresolved disk overlaps and missing files without discarding recovery text', async () => {
     const command = await edit('local\nbeta\ngamma\n');

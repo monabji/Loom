@@ -31,6 +31,7 @@ import {
 } from '../contracts/desktop';
 import { ServiceController } from './service-controller';
 import { imageMime } from '../domain/images';
+import { externalReferenceExtension, pdfMime } from '../domain/attachments';
 import {
   gitCloneRequestSchema,
   gitCommandSchema,
@@ -510,18 +511,20 @@ void app.whenReady().then(() => {
       )
         return failure('INVALID_REQUEST', 'Open a paper before attaching files.', false);
       const selected = await dialog.showOpenDialog(window!, {
-        title: 'Attach paper files or import images',
+        title: 'Attach paper files, references or import images',
         buttonLabel: 'Attach',
         defaultPath: location.path,
         properties: ['openFile', 'multiSelections'],
         filters: [
           {
-            name: 'Paper files and images',
+            name: 'Paper files, references and images',
             extensions: [
               'tex',
               'bib',
               'txt',
               'md',
+              'markdown',
+              'pdf',
               'csv',
               'tsv',
               'json',
@@ -552,18 +555,20 @@ void app.whenReady().then(() => {
       if (
         choices.some((choice) => {
           if (!isAbsolute(choice.source)) return true;
-          if (choice.outside) return !imageMime(choice.source);
+          if (choice.outside)
+            return !imageMime(choice.source) && !externalReferenceExtension(choice.source);
           return !current.value!.files.some(
             (file) =>
               file.path === choice.path &&
               !file.deleted &&
-              (file.diskKind === 'text' || (file.diskKind === 'binary' && imageMime(choice.path))),
+              (file.diskKind === 'text' ||
+                (file.diskKind === 'binary' && (imageMime(choice.path) || pdfMime(choice.path)))),
           );
         })
       )
         return failure(
           'INVALID_REQUEST',
-          'Choose text files inside this paper folder or supported images.',
+          'Choose text files, PDFs or supported images inside this paper folder, or a PDF, Markdown or text reference to copy in.',
           false,
         );
       const paths: string[] = [],
@@ -580,10 +585,10 @@ void app.whenReady().then(() => {
           )
             .slice(0, 36)
             .join('')
-            .replace(/^-+|-+$/g, '') || 'image';
+            .replace(/^-+|-+$/g, '') || 'reference';
         const path = `loom-import-${randomUUID().replace(/-/g, '').slice(0, 12)}-${label}.${extension}`;
         const result = await service.project({
-          type: 'native-import-image',
+          type: imageMime(choice.source) ? 'native-import-image' : 'native-import-file',
           projectId: input.data.projectId,
           source: choice.source,
           path,
@@ -594,7 +599,7 @@ void app.whenReady().then(() => {
             : '';
           return failure(
             'INVALID_REQUEST',
-            `Could not finish importing an image. Check its format, size and the open paper; check whether ${path} was copied.${saved}`,
+            `Could not finish copying a file into this paper. Check its format, size and the open paper; check whether ${path} was copied.${saved}`,
             false,
           );
         }
