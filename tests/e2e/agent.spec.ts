@@ -46,6 +46,8 @@ async function dimensions(width: number, height: number) {
   await app.evaluate(
     ({ BrowserWindow }, size) => {
       const w = BrowserWindow.getAllWindows()[0];
+      w.setFullScreen(false);
+      w.unmaximize();
       w.setMaximumSize(0, 0);
       const [ow, oh] = w.getSize(),
         [cw, ch] = w.getContentSize();
