@@ -34,6 +34,7 @@ export class ServiceController {
   private status: ServiceStatus = { state: 'unavailable', pid: null, version: APP_VERSION };
   private listeners = new Set<(event: ServiceEvent) => void>();
   private projectListeners = new Set<(projectId: string) => void>();
+  private agentInterruptedListeners = new Set<(projectId: string) => void>();
   private projectPending = new Map<
     string,
     { resolve: (result: ProjectResult) => void; timer: ReturnType<typeof setTimeout> }
@@ -78,6 +79,12 @@ export class ServiceController {
   subscribeProjectChanges(listener: (projectId: string) => void): () => void {
     this.projectListeners.add(listener);
     return () => this.projectListeners.delete(listener);
+  }
+
+  /** An active agent event stream closed; the renderer must refresh immediately. */
+  subscribeAgentInterruptions(listener: (projectId: string) => void): () => void {
+    this.agentInterruptedListeners.add(listener);
+    return () => this.agentInterruptedListeners.delete(listener);
   }
 
   private publish(error?: ServiceEvent['error']): void {
@@ -236,6 +243,10 @@ export class ServiceController {
         }
         if (data.type === 'project-changed') {
           for (const listener of this.projectListeners) listener(data.projectId);
+          return;
+        }
+        if (data.type === 'agent-interrupted') {
+          for (const listener of this.agentInterruptedListeners) listener(data.projectId);
           return;
         }
         if (data.type === 'project-result') {

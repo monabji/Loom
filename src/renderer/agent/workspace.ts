@@ -51,6 +51,7 @@ export function createAgentWorkspace(
     cancelAfterSend = false,
     imageSequence = 0,
     draftTimer: ReturnType<typeof setTimeout> | undefined,
+    pendingDraft: { key: string; text: string } | null = null,
     uncertainAdmissionError = '';
   const imageThumbnailCache = new Map<string, string | null>(),
     imageThumbnailRequests = new Map<string, Promise<string | null>>();
@@ -79,20 +80,40 @@ export function createAgentWorkspace(
     return false;
   }
   const key = () => `loom:agent-draft:${projects.project()?.id ?? 'none'}`;
+  function persistDraft(storageKey: string, text: string) {
+    try {
+      window.localStorage.setItem(storageKey, text);
+    } catch {
+      setError(
+        'The request draft could not be stored locally. Keep this window open until you send or copy it.',
+      );
+    }
+  }
+  function flushDraft() {
+    clearTimeout(draftTimer);
+    draftTimer = undefined;
+    const pending = pendingDraft;
+    pendingDraft = null;
+    if (pending) persistDraft(pending.key, pending.text);
+  }
   function setDraft(text: string) {
     setDraftValue(text);
+    clearTimeout(draftTimer);
+    draftTimer = undefined;
+    if (!text) {
+      flushDraft();
+      persistDraft(key(), text);
+      return;
+    }
     // localStorage is synchronous and disk-backed. Debounce it off the
     // composer's per-keystroke path; the in-memory draft is always current.
-    clearTimeout(draftTimer);
     const storageKey = key();
+    pendingDraft = { key: storageKey, text };
     draftTimer = setTimeout(() => {
-      try {
-        window.localStorage.setItem(storageKey, text);
-      } catch {
-        setError(
-          'The request draft could not be stored locally. Keep this window open until you send or copy it.',
-        );
-      }
+      draftTimer = undefined;
+      const pending = pendingDraft;
+      pendingDraft = null;
+      if (pending) persistDraft(pending.key, pending.text);
     }, 400);
   }
   async function setModelKey(value: string) {
@@ -214,6 +235,7 @@ export function createAgentWorkspace(
       setBusy(false);
       setSubmitting(false);
       setModelKey('');
+      if (pendingDraft && pendingDraft.key !== key()) flushDraft();
       try {
         setDraftValue((window.localStorage.getItem(key()) ?? '').slice(0, 50000));
       } catch {
@@ -662,6 +684,13 @@ export function createAgentWorkspace(
       if (state()?.running) void refresh();
       else if (state()?.connection === 'connected' && ticks % 14 === 0) void refresh();
     }, 750);
+    const flushOnPageHide = () => flushDraft();
+    const flushWhenHidden = () => {
+      if (window.document?.visibilityState === 'hidden') flushDraft();
+    };
+    window.addEventListener?.('pagehide', flushOnPageHide);
+    window.addEventListener?.('beforeunload', flushOnPageHide);
+    window.document?.addEventListener('visibilitychange', flushWhenHidden);
     const unsub = window.loom?.onServiceEvent((event) => {
       if (event.status.state === 'ready') void refresh();
       else if (event.status.state === 'unavailable') {
@@ -682,14 +711,34 @@ export function createAgentWorkspace(
           );
       }
     });
+    const unsubInterrupted = window.loom?.onAgentInterrupted?.((event) => {
+      const projectId = projects.project()?.id;
+      if (!projectId || event.projectId !== projectId) return;
+      const message =
+        'Agent connection interrupted. Reconnect to recover the conversation and review partial changes.';
+      setError(message);
+      // Bypass refresh()'s busy gate: connection loss can arrive while connect()
+      // still holds busy, and the sequence guard ignores its late response.
+      void request({ type: 'status', projectId }, true)
+        .then((next) => {
+          // A delayed loss event after a successful reconnect must not leave a
+          // stale interruption banner over a connected session.
+          if (next?.connection === 'connected' && error() === message) setError('');
+        })
+        .catch(() => {});
+    });
     onCleanup(() => {
       clearInterval(timer);
       unsub?.();
+      unsubInterrupted?.();
+      window.removeEventListener?.('pagehide', flushOnPageHide);
+      window.removeEventListener?.('beforeunload', flushOnPageHide);
+      window.document?.removeEventListener('visibilitychange', flushWhenHidden);
     });
   });
   onCleanup(() => {
+    flushDraft();
     disposed = true;
-    clearTimeout(draftTimer);
     ++generation;
   });
   return {

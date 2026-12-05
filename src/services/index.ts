@@ -60,6 +60,9 @@ projects.onProjectChanged = () => {
 };
 const builds = new BuildService(projects, join(process.argv[2], 'builds'));
 const agents = new AgentService(projects, builds, process.argv[2]);
+agents.onInterrupted = (projectId) => {
+  port.postMessage({ type: 'agent-interrupted', projectId });
+};
 const research = new ResearchService(projects, () => agents.active());
 // Restore unresolved activity before a native project switch can escape its guard.
 const agentReady = agents.initialize().then(
@@ -224,7 +227,11 @@ port.on('message', (event: { data: unknown }) => {
       .run(async () => {
         if (command.type === 'list')
           return { kind: 'list' as const, checkpoints: projects.historyList(command.projectId) };
-        if (command.type === 'create')
+        if (command.type === 'create') {
+          // A manual checkpoint must describe the disk now, not a stale watcher
+          // observation. This is especially important for externally edited
+          // binaries, which have no editor buffer to flush.
+          await projects.refresh();
           return {
             kind: 'created' as const,
             checkpoint: await projects.checkpointHistory(
@@ -233,6 +240,7 @@ port.on('message', (event: { data: unknown }) => {
               true,
             ),
           };
+        }
         if (command.type === 'files') {
           const checkpoint = projects.historyCheckpoint(command.projectId, command.checkpointId);
           return {
@@ -246,6 +254,8 @@ port.on('message', (event: { data: unknown }) => {
             kind: 'diff' as const,
             diff: await projects.historyDiff(command.projectId, command.checkpointId, command.path),
           };
+        if (agents.active() || gitMutating)
+          throw new Error('Stop the active agent or Git operation before restoring a checkpoint.');
         await projects.restoreCheckpoint(command.projectId, command.checkpointId);
         return {
           kind: 'restored' as const,
@@ -402,7 +412,9 @@ port.on('message', (event: { data: unknown }) => {
           const captured = await projects.run(async () => {
             await projects.refresh();
             const before = projects.buildContext(command.projectId);
-            const files = await projects.agentFiles(command.projectId);
+            // Include sensitive paths as empty markers so preflight can report
+            // them as excluded without reading or exporting their contents.
+            const files = await projects.agentFiles(command.projectId, true);
             await projects.refresh();
             const after = projects.buildContext(command.projectId);
             if (before.snapshot.sourceRevision !== after.snapshot.sourceRevision)

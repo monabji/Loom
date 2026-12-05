@@ -297,6 +297,10 @@ if (!locked) {
       if (window && !window.isDestroyed())
         window.webContents.send(channels.projectChanged, { projectId });
     });
+    service.subscribeAgentInterruptions((projectId) => {
+      if (window && !window.isDestroyed())
+        window.webContents.send(channels.agentInterrupted, { projectId });
+    });
     ipcMain.handle(channels.project, (event, payload: unknown) => {
       if (!trustedSender(event))
         return failure('FORBIDDEN', 'This window cannot access projects.', false);

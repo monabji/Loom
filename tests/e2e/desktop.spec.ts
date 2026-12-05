@@ -129,6 +129,7 @@ test('real isolated Electron boundary and a restartable utility process', async 
       'git',
       'history',
       'latex',
+      'onAgentInterrupted',
       'onCloseRequest',
       'onProjectChanged',
       'onServiceEvent',
