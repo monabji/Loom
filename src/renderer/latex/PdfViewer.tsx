@@ -281,9 +281,41 @@ export function PdfViewer(props: {
       <div
         class="pdf-scroll compiled-scroll"
         ref={scroller}
+        tabIndex={0}
+        aria-label="PDF pages. Use Page Up and Page Down to change pages, Home or End to jump."
         onScroll={() => {
           rememberedScroll = scroller.scrollTop;
           persist();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'PageDown' || event.key === 'ArrowRight') {
+            event.preventDefault();
+            navigate(pageNumber() + 1);
+          } else if (event.key === 'PageUp' || event.key === 'ArrowLeft') {
+            event.preventDefault();
+            navigate(pageNumber() - 1);
+          } else if (event.key === 'Home') {
+            event.preventDefault();
+            navigate(1);
+          } else if (event.key === 'End') {
+            event.preventDefault();
+            navigate(pdf()?.numPages ?? 1);
+          } else if (event.key === '+' || event.key === '=') {
+            event.preventDefault();
+            rememberedScroll = scroller.scrollTop;
+            setZoom((value) => Math.min(3, value + (value < 1.25 ? 0.25 : 0.5)));
+            persist();
+          } else if (event.key === '-') {
+            event.preventDefault();
+            rememberedScroll = scroller.scrollTop;
+            setZoom((value) => Math.max(1, value - (value <= 1.25 ? 0.25 : 0.5)));
+            persist();
+          } else if (event.key === '0') {
+            event.preventDefault();
+            rememberedScroll = scroller.scrollTop;
+            setZoom(1);
+            persist();
+          }
         }}
         aria-busy={loading() || rendering()}
       >

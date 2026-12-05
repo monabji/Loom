@@ -127,14 +127,19 @@ test('real isolated Electron boundary and a restartable utility process', async 
       'exportSource',
       'getStatus',
       'git',
+      'history',
       'latex',
       'onCloseRequest',
+      'onProjectChanged',
       'onServiceEvent',
+      'onUpdateEvent',
+      'openDiagnostics',
       'openSetup',
       'openSource',
       'project',
       'research',
       'restartService',
+      'update',
     ],
     require: 'undefined',
     process: 'undefined',
@@ -1223,4 +1228,57 @@ test('appearance themes apply immediately, persist and keep the small workspace 
   await expect(page.getByRole('textbox', { name: 'LaTeX source editor' })).toContainText(
     'Original text.',
   );
+});
+
+test('command palette opens files and closes with Escape', async () => {
+  await openSyntheticProject();
+  const palette = page.locator('dialog.command-palette');
+  await page.keyboard.press('Control+K');
+  await expect(palette).toBeVisible();
+  const search = page.getByRole('combobox', { name: 'Search commands and files' });
+  await expect(search).toBeFocused();
+  await search.fill('main.tex');
+  await search.press('Enter');
+  await expect(page.getByRole('textbox', { name: 'LaTeX source editor' })).toBeVisible();
+  await expect(palette).not.toBeVisible();
+  await page.keyboard.press('Control+K');
+  await expect(palette).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(palette).not.toBeVisible();
+});
+
+test('version history and the update/about center work through the real IPC bridge', async () => {
+  await openSyntheticProject();
+  const source = page.getByRole('textbox', { name: 'LaTeX source editor' });
+  await source.fill(
+    '\\documentclass{article}\n\\begin{document}\nHistory change.\n\\end{document}\n',
+  );
+  await page.keyboard.press('Control+s');
+  await expect(page.getByText('Saved to disk')).toBeVisible();
+
+  await page.keyboard.press('Control+K');
+  await page.getByRole('combobox', { name: 'Search commands and files' }).fill('version history');
+  await page.keyboard.press('Enter');
+  const history = page.getByRole('dialog', { name: 'Version history' });
+  await expect(history).toBeVisible();
+  await history.getByLabel('Checkpoint name').fill('E2E checkpoint');
+  await history.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(history.getByRole('heading', { name: 'E2E checkpoint' })).toBeVisible();
+  await expect(history.getByText('main.tex').first()).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.keyboard.press('Control+K');
+  await page.getByRole('combobox', { name: 'Search commands and files' }).fill('check for updates');
+  await page.keyboard.press('Enter');
+  const updates = page.getByRole('dialog', { name: 'Updates' });
+  await expect(updates).toBeVisible();
+  await expect(updates).toContainText('In-app updates are available in the packaged AppImage.');
+  await page.keyboard.press('Escape');
+
+  await page.keyboard.press('Control+K');
+  await page.getByRole('combobox', { name: 'Search commands and files' }).fill('about loom');
+  await page.keyboard.press('Enter');
+  const about = page.getByRole('dialog', { name: 'About Loom' });
+  await expect(about).toBeVisible();
+  await expect(about).toContainText('MIT');
 });

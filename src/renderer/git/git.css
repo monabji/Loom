@@ -187,11 +187,69 @@ dialog:has(.git-workspace) {
   color: var(--text-muted);
   font-weight: 400;
 }
-.git-diff pre {
+.git-diff {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+.git-diff h3 {
+  padding: 10px 10px 0;
+}
+.git-diff-lines {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  border-top: 1px solid var(--border-subtle);
+  font: 11px/1.55 var(--font-mono);
+}
+.git-diff-line {
+  display: grid;
+  grid-template-columns: 44px 44px minmax(0, 1fr);
+  min-width: max-content;
+}
+.git-diff-line code {
+  padding: 0 8px;
+  white-space: pre;
+  color: inherit;
+}
+.git-diff-number {
+  padding: 0 6px;
+  border-right: 1px solid var(--border-subtle);
+  color: var(--text-muted);
+  text-align: right;
+  user-select: none;
+}
+.git-diff-line.add {
+  background: var(--diff-added-bg);
+  color: var(--diff-added-text);
+}
+.git-diff-line.del {
+  background: var(--diff-removed-bg);
+  color: var(--diff-removed-text);
+}
+.git-diff-line.hunk {
+  background: color-mix(in srgb, var(--accent) 28%, transparent);
+  color: var(--accent-text);
+}
+.git-diff-line.meta {
+  color: var(--text-muted);
+}
+.git-diff-truncated {
+  padding: 8px 10px;
   margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  font: 11px/1.5 var(--font-mono);
+}
+.danger-button {
+  border-color: color-mix(in srgb, var(--error) 45%, var(--border));
+  background: color-mix(in srgb, var(--error) 18%, var(--surface-raised));
+  color: var(--error);
+}
+.danger-button:hover {
+  background: color-mix(in srgb, var(--error) 26%, var(--surface-raised));
+}
+.git-alert {
+  position: sticky;
+  top: 0;
+  z-index: 2;
 }
 .git-workspace > .muted {
   margin: 0;

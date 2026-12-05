@@ -3,7 +3,7 @@ import {
   portableBuildSchema,
   type BuildSettings,
 } from '../../contracts/latex';
-import { constants, promises as fs } from 'node:fs';
+import { constants, promises as fs, watch, type BigIntStats, type FSWatcher } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import * as Y from 'yjs';
@@ -14,6 +14,15 @@ import { reconcile, textChanges } from './reconcile';
 import { imageMime } from '../../domain/images';
 import { externalReferenceExtension } from '../../domain/attachments';
 import { imageBytesMatch, validateImage } from '../agents/images';
+import { atomicReplace, renameWithRetry } from '../../fs-atomic';
+import { createTwoFilesPatch } from 'diff';
+import type {
+  CheckpointKind,
+  HistoryCheckpoint,
+  HistoryDiff,
+  HistoryFile,
+} from '../../contracts/history';
+import { HistoryStore } from './history';
 type DiskFile = { text: string | null; inode: string; revision: string };
 type CachedDiskFile = { signature: string; file: DiskFile };
 type IndexInput = { id: string; path: string; binary: boolean; state: number[] };
@@ -29,6 +38,10 @@ type RecordFile = {
   disk: string | null;
   diskKind?: 'text' | 'binary' | 'missing';
   diskRevision?: string | null;
+  /** Hash of the local Yjs text, invalidated by the document's update event. */
+  contentRevision?: string;
+  /** Baseline hash keyed by value so snapshots do not re-hash unchanged files. */
+  baselineRevision?: { value: string | null; revision: string };
   overrideHash?: string;
   recovery?: number[];
 };
@@ -47,6 +60,8 @@ const MAX_FILE = 8 * 1024 * 1024;
 const DIFF_BUDGET = { timeout: 20, maxEditLength: 1000 };
 export class ProjectService {
   onHumanWrite?: (path: string) => void;
+  /** Coalesced notification that the open project changed outside this process. */
+  onProjectChanged?: () => void;
   private root = '';
   private loadedId = '';
   private project: Project | null = null;
@@ -54,7 +69,60 @@ export class ProjectService {
   private queue: Promise<unknown> = Promise.resolve();
   private scanCache = new Map<string, CachedDiskFile>();
   private indexed: { inputs: IndexInput[]; revision: number } | null = null;
-  constructor(readonly store: MetadataStore) {}
+  private watcher: FSWatcher | undefined;
+  private watchDebounce: ReturnType<typeof setTimeout> | undefined;
+  private historyQueue: Promise<unknown> = Promise.resolve();
+  private historyTimer: ReturnType<typeof setTimeout> | undefined;
+  private historyDirty = false;
+  private historyLastAt = 0;
+  private historyLastDigest = '';
+  constructor(
+    readonly store: MetadataStore,
+    private readonly history?: HistoryStore,
+  ) {}
+
+  private watchProject(): void {
+    this.unwatchProject();
+    try {
+      this.watcher = watch(
+        this.root,
+        { recursive: true, persistent: false },
+        (_event, filename) => {
+          const name = filename?.toString() ?? '';
+          const segments = name.split(/[\\/]/);
+          if (
+            segments.some(
+              (segment) =>
+                segment === '.git' ||
+                segment.startsWith('.loom-save-') ||
+                segment.startsWith('.loom-history-'),
+            )
+          )
+            return;
+          clearTimeout(this.watchDebounce);
+          this.watchDebounce = setTimeout(() => {
+            this.watchDebounce = undefined;
+            this.onProjectChanged?.();
+          }, 120);
+        },
+      );
+      this.watcher.on('error', () => this.unwatchProject());
+    } catch {
+      // Watching is an enhancement; the renderer retains its slow fallback poll.
+      this.watcher = undefined;
+    }
+  }
+
+  private unwatchProject(): void {
+    clearTimeout(this.watchDebounce);
+    this.watchDebounce = undefined;
+    try {
+      this.watcher?.close();
+    } catch {
+      /* Already closed. */
+    }
+    this.watcher = undefined;
+  }
   run<T>(action: () => Promise<T>): Promise<T> {
     const next = this.queue.then(action);
     this.queue = next.catch(() => {});
@@ -68,9 +136,39 @@ export class ProjectService {
     if (!doc) {
       doc = new Y.Doc();
       if (file.state.length) Y.applyUpdate(doc, Uint8Array.from(file.state));
+      // Every local, agent and filesystem mutation flows through Yjs. Keep the
+      // content hash cache honest without comparing whole documents on refresh.
+      doc.on('update', () => {
+        delete file.contentRevision;
+      });
       this.documents.set(file.id, doc);
     }
     return doc;
+  }
+  private text(file: RecordFile): string {
+    return this.doc(file).getText('source').toString();
+  }
+  private localRevision(file: RecordFile): string {
+    return (file.contentRevision ??= hash(this.text(file)));
+  }
+  private baselineRevision(file: RecordFile): string {
+    if (file.baselineRevision?.value !== file.baseline)
+      file.baselineRevision = { value: file.baseline, revision: hash(file.baseline ?? '') };
+    return file.baselineRevision.revision;
+  }
+  /** Keep the search index current for the one document that just changed. */
+  private updateIndex(file: RecordFile): void {
+    if (!this.project) return;
+    if (file.deleted || file.binary) this.store.removeIndexFiles(this.root, [file.id]);
+    else
+      this.store.indexFiles(this.root, [
+        { id: file.id, path: file.path, content: this.text(file) },
+      ]);
+    if (this.indexed) {
+      const input = this.indexed.inputs.find((entry) => entry.id === file.id);
+      if (input) input.state = file.state;
+      this.indexed.revision = this.store.changeCount();
+    }
   }
   private setText(file: RecordFile, text: string, explicit = false): boolean {
     const doc = this.doc(file);
@@ -78,6 +176,7 @@ export class ProjectService {
     const old = live.toString();
     if (old === text) {
       file.state = Array.from(Y.encodeStateAsUpdate(doc));
+      file.contentRevision = hash(text);
       return true;
     }
     let changes: ReturnType<typeof textChanges>;
@@ -105,6 +204,7 @@ export class ProjectService {
       }
     }, 'filesystem');
     file.state = Array.from(Y.encodeStateAsUpdate(doc));
+    file.contentRevision = hash(text);
     return true;
   }
   private async safe(path: string): Promise<string> {
@@ -124,56 +224,27 @@ export class ProjectService {
     return target;
   }
   private async scan(observe: boolean): Promise<Map<string, DiskFile>> {
-    const found = new Map<string, DiskFile>();
-    const cache = new Map<string, CachedDiskFile>();
     // Nanosecond metadata is only an observer invalidation hint. Operation refreshes
     // still read/hash content, and saves retain their independent disk comparisons.
     const statFile = (path: string) => fs.lstat(path, { bigint: true });
     const signature = (stat: Awaited<ReturnType<typeof statFile>>) =>
       `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.mode}`;
-    let total = 0;
+    const files: Array<{ path: string; key: string }> = [];
     const walk = async (dir: string) => {
       for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
-        if (entry.name === '.git' || entry.name.startsWith('.loom-save-')) continue;
+        if (
+          entry.name === '.git' ||
+          entry.name.startsWith('.loom-save-') ||
+          entry.name.startsWith('.loom-history-')
+        )
+          continue;
         const path = join(dir, entry.name);
         if (entry.isSymbolicLink()) continue;
         if (entry.isDirectory()) await walk(path);
         else if (entry.isFile()) {
-          if (found.size >= 2000) throw new Error('This pilot supports up to 2,000 project files.');
-          const stat = await statFile(path);
-          if (!stat.isFile()) continue;
-          const key = relative(this.root, path).split(sep).join('/');
-          const stamp = signature(stat);
-          // Enforce limits on every scan, including cache hits.
-          if (stat.size <= BigInt(MAX_FILE)) {
-            total += Number(stat.size);
-            if (total > 32 * 1024 * 1024)
-              throw new Error('This pilot supports up to 32 MiB of indexed project content.');
-          }
-          const cached = observe ? this.scanCache.get(key) : undefined;
-          if (cached?.signature === stamp) {
-            found.set(key, cached.file);
-            cache.set(key, cached);
-            continue;
-          }
-          let text: string | null = null;
-          let revision = `stat:${stat.size}:${Number(stat.mtimeNs) / 1e6}:${Number(stat.ctimeNs) / 1e6}`;
-          let stable = true;
-          if (stat.size <= BigInt(MAX_FILE)) {
-            const bytes = await fs.readFile(await this.safe(key));
-            revision = hash(bytes);
-            try {
-              const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-              if (!decoded.includes('\0')) text = decoded;
-            } catch {
-              /* Binary assets stay on disk. */
-            }
-            // Never cache a read spanning a replacement or an in-place write.
-            stable = signature(await statFile(path)) === stamp;
-          }
-          const file = { text, revision, inode: `${stat.dev}:${stat.ino}` };
-          found.set(key, file);
-          if (stable) cache.set(key, { signature: stamp, file });
+          if (files.length >= 2000)
+            throw new Error('This pilot supports up to 2,000 project files.');
+          files.push({ path, key: relative(this.root, path).split(sep).join('/') });
         }
       }
     };
@@ -186,9 +257,122 @@ export class ProjectService {
         );
       throw error;
     }
+    // Stable order keeps project IDs and the library deterministic across scans.
+    files.sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+    const results = new Array<{ file: DiskFile; signature?: string } | undefined>(files.length);
+    let total = 0;
+    let next = 0;
+    let failure: unknown;
+    // Filesystem work is latency-bound. A bounded pool keeps large papers fast
+    // without opening thousands of descriptors at once.
+    const inspect = async (job: { path: string; key: string }, index: number) => {
+      const stat = await statFile(job.path);
+      if (!stat.isFile()) return;
+      const stamp = signature(stat);
+      // Enforce limits on every scan, including cache hits.
+      if (stat.size <= BigInt(MAX_FILE)) {
+        total += Number(stat.size);
+        if (total > 32 * 1024 * 1024)
+          throw new Error('This pilot supports up to 32 MiB of indexed project content.');
+      }
+      const cached = observe ? this.scanCache.get(job.key) : undefined;
+      if (cached?.signature === stamp) {
+        results[index] = { file: cached.file, signature: stamp };
+        return;
+      }
+      let text: string | null = null;
+      let revision = `stat:${stat.size}:${Number(stat.mtimeNs) / 1e6}:${Number(stat.ctimeNs) / 1e6}`;
+      let stable = true;
+      if (stat.size <= BigInt(MAX_FILE)) {
+        const bytes = await fs.readFile(await this.safe(job.key));
+        revision = hash(bytes);
+        try {
+          const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+          if (!decoded.includes('\0')) text = decoded;
+        } catch {
+          /* Binary assets stay on disk. */
+        }
+        // Never cache a read spanning a replacement or an in-place write.
+        stable = signature(await statFile(job.path)) === stamp;
+      }
+      results[index] = {
+        file: { text, revision, inode: `${stat.dev}:${stat.ino}` },
+        signature: stable ? stamp : undefined,
+      };
+    };
+    const worker = async () => {
+      while (!failure) {
+        const index = next++;
+        if (index >= files.length) return;
+        try {
+          await inspect(files[index], index);
+        } catch (error) {
+          failure = error;
+          throw error;
+        }
+      }
+    };
+    try {
+      await Promise.all(Array.from({ length: Math.min(32, files.length) }, () => worker()));
+    } catch (error) {
+      const e = failure ?? error;
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT')
+        throw new Error(
+          'A project folder or file is unavailable. Reconnect its drive or restore its folder. Saved recovery data has been retained.',
+        );
+      throw e;
+    }
     // Publish only complete scans; removals evict cached paths, and failures retry.
+    const found = new Map<string, DiskFile>();
+    const cache = new Map<string, CachedDiskFile>();
+    for (let i = 0; i < results.length; i++) {
+      const result = results[i];
+      if (!result) continue;
+      found.set(files[i].key, result.file);
+      if (result.signature)
+        cache.set(files[i].key, { signature: result.signature, file: result.file });
+    }
     this.scanCache = cache;
     return found;
+  }
+  /** Read and hash one project file without walking the rest of the tree. */
+  private async scanOne(file: RecordFile, observe: boolean): Promise<Map<string, DiskFile>> {
+    const result = new Map<string, DiskFile>();
+    let stat: BigIntStats;
+    try {
+      stat = await fs.lstat(await this.safe(file.path), { bigint: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return result;
+      throw error;
+    }
+    if (!stat.isFile()) return result;
+    const stamp = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.mode}`;
+    const cached = observe ? this.scanCache.get(file.path) : undefined;
+    if (cached?.signature === stamp) {
+      result.set(file.path, cached.file);
+      return result;
+    }
+    let text: string | null = null;
+    let revision = `stat:${stat.size}:${Number(stat.mtimeNs) / 1e6}:${Number(stat.ctimeNs) / 1e6}`;
+    let stable = true;
+    if (stat.size <= BigInt(MAX_FILE)) {
+      const bytes = await fs.readFile(await this.safe(file.path));
+      revision = hash(bytes);
+      try {
+        const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        if (!decoded.includes('\0')) text = decoded;
+      } catch {
+        /* Binary assets stay on disk. */
+      }
+      const after = await fs.lstat(await this.safe(file.path), { bigint: true });
+      stable =
+        `${after.dev}:${after.ino}:${after.size}:${after.mtimeNs}:${after.ctimeNs}:${after.mode}` ===
+        stamp;
+    }
+    const found = { text, revision, inode: `${stat.dev}:${stat.ino}` };
+    result.set(file.path, found);
+    if (stable) this.scanCache.set(file.path, { signature: stamp, file: found });
+    return result;
   }
   async open(path: string): Promise<ProjectSnapshot> {
     const root = await fs.realpath(path);
@@ -209,16 +393,44 @@ export class ProjectService {
     this.loadedId = '';
     try {
       const stored = this.store.load(root);
-      this.project = stored
-        ? JSON.parse(stored)
-        : { id: randomUUID(), name: basename(root), rootId: null, files: [], preferences: null };
+      if (stored) {
+        const parsed = JSON.parse(stored) as Partial<Project> | null;
+        if (
+          !parsed ||
+          typeof parsed.id !== 'string' ||
+          typeof parsed.name !== 'string' ||
+          !Array.isArray(parsed.files) ||
+          !parsed.files.every(
+            (file) =>
+              file &&
+              typeof file.id === 'string' &&
+              typeof file.path === 'string' &&
+              Array.isArray(file.state),
+          )
+        )
+          throw new Error(
+            'This project’s metadata is unreadable. Keep the application data for recovery and open the paper folder again in a compatible Loom version.',
+          );
+        this.project = parsed as Project;
+      } else
+        this.project = {
+          id: randomUUID(),
+          name: basename(root),
+          rootId: null,
+          files: [],
+          preferences: null,
+        };
       delete this.project!.buildConfigRevision;
       await this.refresh();
       this.persist();
       this.store.set('lastProject', root);
       this.store.rememberProject(root, this.project!.id, this.project!.name);
+      this.watchProject();
+      this.resetHistory();
       for (const doc of previous.documents.values()) doc.destroy();
-      return this.snapshot();
+      const opened = this.snapshot();
+      void this.checkpointHistory('initial', 'Opened project', true).catch(() => {});
+      return opened;
     } catch (error) {
       for (const doc of this.documents.values()) doc.destroy();
       this.root = previous.root;
@@ -280,6 +492,11 @@ export class ProjectService {
   }
   nativeLocation() {
     return this.project ? { projectId: this.project.id, path: this.root } : null;
+  }
+  /** Cheap identity check for commands that do not need document text. */
+  assertProject(projectId: string): void {
+    if (!this.project || this.project.id !== projectId)
+      throw new Error('The open project changed.');
   }
   async openMainFolder(projectId: string): Promise<ProjectSnapshot> {
     await this.refresh();
@@ -460,7 +677,18 @@ export class ProjectService {
       count = 0;
     const entries = unzipSync(bytes, {
       filter: (file) => {
-        relativePath.parse(file.name.replace(/\/$/, ''));
+        const entryPath = file.name.replace(/\/$/, '');
+        relativePath.parse(entryPath);
+        // A paper archive must never install repository hooks, config or
+        // Loom's own temporary files. Reject the whole archive before writing.
+        if (
+          entryPath
+            .split('/')
+            .some(
+              (segment) => segment.toLowerCase() === '.git' || segment.startsWith('.loom-save-'),
+            )
+        )
+          throw new Error('ZIP contains repository metadata or temporary files.');
         total += file.originalSize;
         if (++count > 2000 || total > 128 * 1024 * 1024)
           throw new Error('ZIP exceeds project import limits.');
@@ -478,37 +706,78 @@ export class ProjectService {
     }
     return this.open(destination);
   }
-  async refresh(observe = false): Promise<void> {
+  async refresh(observe = false, onlyFileId?: string): Promise<void> {
     if (!this.project) return;
-    const disk = await this.scan(observe);
+    const onlyFile = onlyFileId
+      ? this.project.files.find((file) => file.id === onlyFileId)
+      : undefined;
+    if (onlyFileId && !onlyFile) return;
+    const disk = onlyFile ? await this.scanOne(onlyFile, observe) : await this.scan(observe);
+    // Persisting a project serializes every Yjs update. Only do that when a
+    // refresh actually observed or produced a change; idle polls stay read-only.
+    let changed = false;
     for (const file of this.project.files) {
+      if (onlyFileId && file.id !== onlyFileId) continue;
       let found = disk.get(file.path);
       if (!found && !file.deleted) {
         const renamed = [...disk].find(
           ([path, v]) =>
             v.inode === file.inode &&
+            // Require content evidence: recycled inodes must not hijack an
+            // unrelated new file and merge the old document into it.
+            (v.revision === file.diskRevision || (!!file.baseline && v.text === file.baseline)) &&
             !this.project!.files.some((f) => f.path === path && !f.deleted),
         );
         if (renamed) {
           file.path = renamed[0];
           found = renamed[1];
+          changed = true;
         }
       }
-      file.diskKind = found ? (found.text === null ? 'binary' : 'text') : 'missing';
-      file.diskRevision = found?.revision ?? null;
+      const diskKind = found ? (found.text === null ? 'binary' : 'text') : 'missing';
+      if (file.diskKind !== diskKind) changed = true;
+      file.diskKind = diskKind;
+      const diskRevision = found?.revision ?? null;
+      if (file.diskRevision !== diskRevision) changed = true;
+      file.diskRevision = diskRevision;
       // Binary assets cannot be merged. If the file exists on disk, that copy is
       // authoritative, so a transient missing observation (for example while an
       // external build rewrites its PDF) must not leave a permanent conflict.
       if (file.binary) {
-        file.conflict = false;
-        if (!found) {
-          file.disk = null;
+        // A large/binary asset may be replaced by valid UTF-8 text (or shrink
+        // below the text limit). Restore editability instead of staying binary.
+        if (found && found.text !== null) {
+          file.binary = false;
+          file.deleted = false;
+          file.conflict = false;
+          file.baseline = found.text;
+          file.disk = found.text;
+          file.inode = found.inode;
+          this.setText(file, found.text, true);
+          changed = true;
+        } else {
+          if (file.conflict) {
+            file.conflict = false;
+            changed = true;
+          }
+          if (!found) {
+            if (file.disk !== null) {
+              file.disk = null;
+              changed = true;
+            }
+            continue;
+          }
+          if (file.deleted) {
+            file.deleted = false;
+            changed = true;
+          }
+          if (file.inode !== found.inode) {
+            file.inode = found.inode;
+            changed = true;
+          }
+          disk.delete(file.path);
           continue;
         }
-        file.deleted = false;
-        file.inode = found.inode;
-        disk.delete(file.path);
-        continue;
       }
       if (file.deleted) {
         if (found) {
@@ -516,40 +785,71 @@ export class ProjectService {
           file.deleted = false;
           file.conflict = true;
           file.disk = found.text;
+          changed = true;
         }
         continue;
       }
       if (!found) {
-        file.conflict = true;
-        file.disk = null;
+        if (!file.conflict) {
+          file.conflict = true;
+          changed = true;
+        }
+        if (file.disk !== null) {
+          file.disk = null;
+          changed = true;
+        }
         continue;
       }
       disk.delete(file.path);
-      file.inode = found.inode;
-      const local = this.doc(file).getText('source').toString();
-      file.disk = found.text;
+      if (file.inode !== found.inode) {
+        file.inode = found.inode;
+        changed = true;
+      }
+      if (file.disk !== found.text) {
+        file.disk = found.text;
+        changed = true;
+      }
       if (found.text === null) {
-        file.conflict = true;
+        if (!file.conflict) {
+          file.conflict = true;
+          changed = true;
+        }
         continue;
       }
+      // The common idle path never needs the local document at all. Only pull
+      // the full text when the disk actually diverged from the last baseline.
       if (found.text === file.baseline) {
         if (!file.conflict) continue;
-        if (local === found.text) file.conflict = false;
+        if (this.text(file) === found.text) {
+          file.conflict = false;
+          changed = true;
+        }
         continue;
       }
+      const local = this.text(file);
       const merged = reconcile(file.baseline ?? '', local, found.text, DIFF_BUDGET);
       if (merged === null) {
-        file.conflict = true;
+        if (!file.conflict) {
+          file.conflict = true;
+          changed = true;
+        }
         continue;
       }
       if (!this.setText(file, merged, local === file.baseline)) {
-        file.conflict = true;
+        if (!file.conflict) {
+          file.conflict = true;
+          changed = true;
+        }
         continue;
       }
       file.baseline = found.text;
       file.conflict = false;
+      changed = true;
+      // A refreshed three-way merge must reach disk immediately. Leaving it
+      // only in Yjs makes the paper look unsaved and makes builds stale.
+      await this.save(file);
     }
-    for (const [path, found] of disk) {
+    for (const [path, found] of onlyFile ? [] : disk) {
       const file: RecordFile = {
         id: randomUUID(),
         path,
@@ -565,41 +865,68 @@ export class ProjectService {
       };
       if (found.text !== null) this.setText(file, found.text);
       this.project.files.push(file);
+      changed = true;
     }
-    if (!this.project.rootId) {
+    if (!onlyFileId && !this.project.rootId) {
       const roots = this.project.files.filter(
         (f) => !f.deleted && f.baseline?.includes('\\documentclass'),
       );
-      if (roots.length === 1) this.project.rootId = roots[0].id;
+      if (roots.length === 1) {
+        this.project.rootId = roots[0].id;
+        changed = true;
+      }
     }
-    this.readBuildConfiguration();
-    this.persist();
-    const liveFiles = this.project.files.filter((file) => !file.deleted);
-    const inputs = liveFiles.map(({ id, path, binary, state }) => ({ id, path, binary, state }));
-    const previous = this.indexed;
-    if (
-      !previous ||
-      previous.revision !== this.store.changeCount() ||
-      inputs.length !== previous.inputs.length ||
-      inputs.some((file, i) => {
-        const old = previous.inputs[i];
-        return (
-          file.id !== old.id ||
-          file.path !== old.path ||
-          file.binary !== old.binary ||
-          file.state !== old.state
+    if (!onlyFile || onlyFile.path === 'loom.build.json') {
+      const buildBefore = JSON.stringify([
+        this.project.rootId,
+        this.project.buildConfigRevision,
+        this.project.buildConfigError,
+        this.project.buildSettings,
+      ]);
+      this.readBuildConfiguration();
+      if (
+        buildBefore !==
+        JSON.stringify([
+          this.project.rootId,
+          this.project.buildConfigRevision,
+          this.project.buildConfigError,
+          this.project.buildSettings,
+        ])
+      )
+        changed = true;
+    }
+    if (changed) {
+      this.persist();
+      this.scheduleHistoryCheckpoint();
+    }
+    if (!onlyFileId) {
+      const liveFiles = this.project.files.filter((file) => !file.deleted);
+      const inputs = liveFiles.map(({ id, path, binary, state }) => ({ id, path, binary, state }));
+      const previous = this.indexed;
+      const reindex =
+        !previous ||
+        this.store.indexCount(this.root) !== inputs.length ||
+        inputs.length !== previous.inputs.length ||
+        inputs.some((file, i) => {
+          const old = previous.inputs[i];
+          return (
+            file.id !== old.id ||
+            file.path !== old.path ||
+            file.binary !== old.binary ||
+            file.state !== old.state
+          );
+        });
+      if (reindex) {
+        this.store.index(
+          this.root,
+          liveFiles.map((file) => ({
+            id: file.id,
+            path: file.path,
+            content: file.binary ? '' : this.doc(file).getText('source').toString(),
+          })),
         );
-      })
-    ) {
-      this.store.index(
-        this.root,
-        liveFiles.map((file) => ({
-          id: file.id,
-          path: file.path,
-          content: file.binary ? '' : this.doc(file).getText('source').toString(),
-        })),
-      );
-      this.indexed = { inputs, revision: this.store.changeCount() };
+        this.indexed = { inputs, revision: this.store.changeCount() };
+      }
     }
   }
 
@@ -621,6 +948,7 @@ export class ProjectService {
       file.diskRevision = diskHash;
       file.disk = bytes?.toString('utf8') ?? null;
       this.persist();
+      this.scheduleHistoryCheckpoint();
       return;
     }
     if (source === 'human') this.onHumanWrite?.(file.path);
@@ -633,6 +961,13 @@ export class ProjectService {
         await handle.sync();
       } finally {
         await handle.close();
+      }
+      // Resolve mode before the final consistency read so no avoidable await
+      // sits between the hash check and the atomic rename.
+      try {
+        await fs.chmod(temp, (await fs.stat(target)).mode);
+      } catch {
+        /* New file. */
       }
       let latest: Buffer | null = null;
       try {
@@ -647,12 +982,7 @@ export class ProjectService {
         this.persist();
         return;
       }
-      try {
-        await fs.chmod(temp, (await fs.stat(target)).mode);
-      } catch {
-        /* New file. */
-      }
-      await fs.rename(temp, target);
+      await renameWithRetry(temp, target);
       const dir = await fs.open(dirname(target), 'r');
       try {
         await dir.sync();
@@ -667,6 +997,7 @@ export class ProjectService {
       const stat = await fs.stat(target);
       file.inode = `${stat.dev}:${stat.ino}`;
       this.persist();
+      this.scheduleHistoryCheckpoint();
     } finally {
       await fs.rm(temp, { force: true });
     }
@@ -683,7 +1014,11 @@ export class ProjectService {
       this.persist();
       return this.snapshot();
     }
-    if (command.type === 'load') this.loadedId = command.fileId;
+    if (command.type === 'load') {
+      this.loadedId = command.fileId;
+      // Opening a tab never changes disk state. Return the snapshot directly.
+      return this.snapshot();
+    }
     if (command.type === 'sync') {
       this.loadedId = command.fileId;
       const file = this.project.files.find((f) => f.id === command.fileId);
@@ -703,9 +1038,25 @@ export class ProjectService {
         }
       }
       file.state = Array.from(Y.encodeStateAsUpdate(this.doc(file)));
+      // The update event cleared the cache; seed it once for the next snapshot.
+      this.localRevision(file);
       this.persist();
+      // Observe only this document's disk state (merge external edits), then
+      // write it. This replaces a project-wide read/hash on every autosave.
+      await this.refresh(false, file.id);
+      await this.save(file);
+      this.updateIndex(file);
+      return this.snapshot();
     }
-    await this.refresh(command.type === 'refresh');
+    // Search is authoritative: read once before querying so the index cannot
+    // miss an external write. Other commands reuse the cached stat signatures.
+    await this.refresh(command.type === 'search' ? false : true);
+    if (
+      command.type === 'refresh' &&
+      command.knownRevision &&
+      command.knownRevision === this.workspaceRevision()
+    )
+      return null;
     if (command.type === 'preview-image') {
       if (this.project.id !== command.projectId) throw new Error('The open paper changed.');
       const file = this.project.files.find((f) => f.path === command.path && !f.deleted);
@@ -769,7 +1120,7 @@ export class ProjectService {
           if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
         }
         await fs.mkdir(dirname(target), { recursive: true });
-        await fs.rename(await this.safe(file.path), target);
+        await renameWithRetry(await this.safe(file.path), target);
         file.path = command.path;
       }
       if (command.type === 'delete') {
@@ -802,6 +1153,7 @@ export class ProjectService {
             file.baseline = null;
           } else if (file.disk === null) {
             file.deleted = true;
+            if (this.project.rootId === file.id) this.project.rootId = null;
           } else {
             this.setText(file, file.disk, true);
             file.baseline = file.disk;
@@ -817,10 +1169,20 @@ export class ProjectService {
           file.baseline = file.disk;
         }
         file.conflict = false;
+        if (command.choice === 'local' && !file.binary) await this.save(file);
       }
     }
-    this.persist();
-    for (const file of this.project.files) await this.save(file);
+    // Read-only commands (load, refresh, search) must not churn the metadata
+    // database. Mutating commands persist their project record explicitly.
+    if (
+      command.type === 'create' ||
+      command.type === 'root' ||
+      command.type === 'rename' ||
+      command.type === 'delete' ||
+      command.type === 'restore' ||
+      command.type === 'resolve'
+    )
+      this.persist();
     return this.snapshot();
   }
   private readBuildConfiguration() {
@@ -940,18 +1302,26 @@ export class ProjectService {
   }
   /** Internal agent recovery boundary. Call only within run(), after renderer flush. */
   async agentFiles(projectId: string): Promise<Map<string, Buffer>> {
-    await this.refresh();
-    const context = this.buildContext(projectId);
+    this.assertProject(projectId);
+    // Cache-backed observation discovers files the agent created or removed
+    // without re-reading unchanged content.
+    await this.refresh(true);
     const result = new Map<string, Buffer>();
     let total = 0;
-    for (const file of context.files) {
-      if (file.diskKind === 'missing') continue;
+    for (const file of this.project!.files) {
+      if (file.deleted || (file.binary && file.diskKind === 'missing')) continue;
       const target = await this.safe(file.path);
-      const stat = await fs.stat(target);
-      total += stat.size;
+      let bytes: Buffer;
+      try {
+        bytes = await fs.readFile(target);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+        throw error;
+      }
+      total += bytes.length;
       if (total > 128 * 1024 * 1024)
         throw new Error('Agent recovery supports papers up to 128 MiB.');
-      result.set(file.path, await fs.readFile(target));
+      result.set(file.path, bytes);
     }
     return result;
   }
@@ -1016,7 +1386,7 @@ export class ProjectService {
           const latest = await fs.readFile(target);
           if (!latest.equals(current))
             throw new Error('This file changed again. Review before reverting.');
-          await fs.rename(temp, target);
+          await renameWithRetry(temp, target);
           const directory = await fs.open(dirname(target), 'r');
           try {
             await directory.sync();
@@ -1045,6 +1415,197 @@ export class ProjectService {
     }
     await this.refresh();
   }
+  private resetHistory(): void {
+    clearTimeout(this.historyTimer);
+    this.historyTimer = undefined;
+    this.historyDirty = false;
+    this.historyLastAt = 0;
+    this.historyLastDigest = '';
+    if (!this.history || !this.project) return;
+    const latest = this.history.latest(this.project.id);
+    if (!latest) return;
+    this.historyLastAt = latest.createdAt;
+    this.historyLastDigest = latest.digest;
+  }
+
+  private scheduleHistoryCheckpoint(): void {
+    if (!this.history || !this.project) return;
+    this.historyDirty = true;
+    if (this.historyTimer) return;
+    const wait = Math.max(1000, 60000 - (Date.now() - this.historyLastAt));
+    this.historyTimer = setTimeout(() => {
+      this.historyTimer = undefined;
+      if (!this.historyDirty) return;
+      this.historyDirty = false;
+      void this.checkpointHistory('autosave', 'Autosave', true).catch(() => {});
+    }, wait);
+    this.historyTimer.unref?.();
+  }
+
+  checkpointHistory(
+    kind: CheckpointKind,
+    label?: string,
+    force = false,
+  ): Promise<HistoryCheckpoint | null> {
+    const projectId = this.project?.id;
+    if (!this.history || !projectId) return Promise.resolve(null);
+    const next = this.historyQueue.then(() => this.writeCheckpoint(projectId, kind, label, force));
+    this.historyQueue = next.catch(() => {});
+    return next;
+  }
+
+  private async writeCheckpoint(
+    projectId: string,
+    kind: CheckpointKind,
+    label: string | undefined,
+    force: boolean,
+  ): Promise<HistoryCheckpoint | null> {
+    if (!this.history || !this.project || this.project.id !== projectId) return null;
+    if (!force && kind === 'autosave' && Date.now() - this.historyLastAt < 60000) return null;
+    const entries: Array<{ path: string; hash: string; binary: boolean; size: number }> = [];
+    for (const file of this.project.files) {
+      if (file.deleted) continue;
+      if (file.binary) {
+        if (file.diskKind === 'missing') continue;
+        let contentHash = file.diskRevision ?? '';
+        let size =
+          contentHash && !contentHash.startsWith('stat:')
+            ? this.history.blobSize(contentHash)
+            : null;
+        if (size === null) {
+          const bytes = await fs.readFile(await this.safe(file.path));
+          contentHash = hash(bytes);
+          size = await this.history.putBlob(contentHash, bytes);
+        }
+        if (!contentHash || contentHash.startsWith('stat:')) continue;
+        entries.push({ path: file.path, hash: contentHash, binary: true, size });
+      } else {
+        const contentHash = this.localRevision(file);
+        let size = this.history.blobSize(contentHash);
+        if (size === null)
+          size = await this.history.putBlob(contentHash, Buffer.from(this.text(file), 'utf8'));
+        entries.push({ path: file.path, hash: contentHash, binary: false, size });
+      }
+    }
+    entries.sort((a, b) => a.path.localeCompare(b.path));
+    if (!this.project || this.project.id !== projectId) return null;
+    const digest = hash(JSON.stringify(entries));
+    if (digest === this.historyLastDigest) return null;
+    const checkpoint = await this.history.create(projectId, kind, label ?? kind, digest, entries);
+    this.historyLastDigest = digest;
+    this.historyLastAt = checkpoint.createdAt;
+    this.historyDirty = false;
+    return checkpoint;
+  }
+
+  historyList(projectId: string): HistoryCheckpoint[] {
+    this.assertProject(projectId);
+    if (!this.history) throw new Error('Version history is unavailable.');
+    return this.history.list(projectId);
+  }
+
+  historyCheckpoint(projectId: string, checkpointId: string): HistoryCheckpoint {
+    this.assertProject(projectId);
+    if (!this.history) throw new Error('Version history is unavailable.');
+    const checkpoint = this.history.get(projectId, checkpointId);
+    if (!checkpoint) throw new Error('This checkpoint is no longer available.');
+    return checkpoint;
+  }
+
+  historyFiles(projectId: string, checkpointId: string): HistoryFile[] {
+    this.historyCheckpoint(projectId, checkpointId);
+    return this.history!.files(checkpointId);
+  }
+
+  async historyDiff(projectId: string, checkpointId: string, path: string): Promise<HistoryDiff> {
+    this.assertProject(projectId);
+    if (!this.history) throw new Error('Version history is unavailable.');
+    if (!this.history.get(projectId, checkpointId))
+      throw new Error('This checkpoint is no longer available.');
+    const entry = this.history.files(checkpointId).find((file) => file.path === path);
+    if (!entry) throw new Error('This file is not in the selected checkpoint.');
+    const before = await this.history.readBlob(entry.hash);
+    const current = this.project!.files.find((file) => file.path === path && !file.deleted);
+    if (entry.binary || current?.binary) return { path, binary: true, text: '', truncated: false };
+    const beforeText = before.toString('utf8');
+    const afterText = current ? this.text(current) : '';
+    const patch = createTwoFilesPatch(
+      `a/${path}`,
+      `b/${path}`,
+      beforeText,
+      afterText,
+      'checkpoint',
+      'current',
+      { context: 3 },
+    );
+    const truncated = patch.length > 250000;
+    return {
+      path,
+      binary: false,
+      text: truncated ? patch.slice(0, 250000) : patch,
+      truncated,
+    };
+  }
+
+  async restoreCheckpoint(projectId: string, checkpointId: string): Promise<void> {
+    this.assertProject(projectId);
+    if (!this.history) throw new Error('Version history is unavailable.');
+    const checkpoint = this.history.get(projectId, checkpointId);
+    if (!checkpoint) throw new Error('This checkpoint is no longer available.');
+    const entries = this.history.files(checkpointId);
+    if (!entries.length) throw new Error('This checkpoint has no files to restore.');
+    await this.checkpointHistory('restore', 'Before restore', true);
+    for (const entry of entries) {
+      const bytes = await this.history.readBlob(entry.hash);
+      const target = await this.safe(entry.path);
+      await fs.mkdir(dirname(target), { recursive: true });
+      await atomicReplace(target, bytes, '.loom-history-');
+      const file = this.project!.files.find(
+        (candidate) => candidate.path === entry.path && !candidate.deleted,
+      );
+      if (!file) continue;
+      file.deleted = false;
+      file.conflict = false;
+      file.binary = entry.binary;
+      if (entry.binary) {
+        file.baseline = null;
+        file.disk = null;
+        file.diskKind = 'binary';
+        file.diskRevision = entry.hash;
+      } else {
+        const text = bytes.toString('utf8');
+        this.setText(file, text, true);
+        file.baseline = text;
+        file.disk = text;
+        file.diskKind = 'text';
+        file.diskRevision = hash(bytes);
+      }
+    }
+    await this.refresh(false);
+    this.persist();
+    await this.checkpointHistory('restore', `Restored ${checkpoint.label}`, true);
+  }
+
+  /** Cheap digest of everything the renderer presents; content is not included. */
+  private workspaceRevision(): string {
+    const p = this.project!;
+    return hash(
+      JSON.stringify([
+        p.id,
+        p.rootId,
+        p.files.map((file) => [
+          file.id,
+          file.path,
+          file.deleted,
+          file.conflict,
+          file.binary,
+          file.diskKind ?? null,
+          file.diskRevision ?? null,
+          file.contentRevision ?? null,
+        ]),
+      ]),
+    );
+  }
   snapshot(): ProjectSnapshot {
     const p = this.project!;
     return {
@@ -1052,6 +1613,7 @@ export class ProjectService {
       name: p.name,
       rootId: p.rootId,
       preferences: p.preferences,
+      workspaceRevision: this.workspaceRevision(),
       sourceRevision: hash(
         JSON.stringify([
           p.rootId,
@@ -1059,7 +1621,7 @@ export class ProjectService {
             .filter((f) => !f.deleted)
             .map((f) => [
               f.path,
-              f.binary ? f.diskRevision : hash(this.doc(f).getText('source').toString()),
+              f.binary ? f.diskRevision : this.localRevision(f),
               f.diskRevision ?? null,
               f.diskKind ?? null,
             ])
@@ -1067,7 +1629,8 @@ export class ProjectService {
         ]),
       ),
       files: p.files.map((f) => {
-        const text = f.binary ? null : this.doc(f).getText('source').toString();
+        // Only the loaded document crosses the wire with text and update bytes.
+        const text = f.binary ? null : f.id === this.loadedId ? this.text(f) : null;
         return {
           id: f.id,
           path: f.path,
@@ -1080,8 +1643,11 @@ export class ProjectService {
           diskRevision: f.id === this.loadedId ? (f.diskRevision ?? null) : null,
           conflict: f.conflict,
           deleted: f.deleted,
-          revision: hash(text ?? ''),
-          saved: !f.conflict && !f.deleted && text === f.baseline,
+          revision: f.binary ? hash('') : this.localRevision(f),
+          saved:
+            !f.conflict &&
+            !f.deleted &&
+            (f.binary ? f.baseline === null : this.localRevision(f) === this.baselineRevision(f)),
         };
       }),
     };

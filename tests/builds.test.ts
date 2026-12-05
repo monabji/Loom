@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, rm, stat, utimes } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { ProjectService } from '../src/services/project/projects';
@@ -81,6 +81,20 @@ describe('snapshot build scheduler (synthetic native tools)', () => {
     expect(await readFile(join(artifact.source, 'asset.bin'))).toEqual(Buffer.from([0, 1, 2]));
     const reopened = new BuildService(projects, join(directory, 'cache'));
     expect((await reopened.status(id)).successful?.id).toBe(first.successful?.id);
+  });
+  it('builds with a large binary asset whose nanosecond mtime is not millisecond-aligned', async () => {
+    await fakeTools();
+    const asset = join(directory, 'paper with spaces', 'large-asset.bin');
+    await writeFile(asset, Buffer.alloc(9 * 1024 * 1024, 7));
+    const original = await stat(asset);
+    await utimes(asset, original.atime, new Date(original.mtimeMs + 0.000123));
+    await projects.refresh();
+    const id = projects.snapshot().id;
+    builds.request(id, false);
+    await builds.idle(id);
+    const status = await builds.status(id);
+    expect(status.current?.status).toBe('succeeded');
+    expect(status.current?.log).not.toContain('input changed');
   });
   it('coalesces pending requests, saves continue during compilation, cancellation drops pending intent', async () => {
     await fakeTools();

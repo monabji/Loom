@@ -60,10 +60,10 @@ export function createLatexWorkspace(
       else void compile(intent.clean);
     }, 350);
   }
-  const dirty = () => {
-    projects.version();
-    return !!projects.project()?.files.some((f) => projects.live(f.id)?.dirty);
-  };
+  const dirty = () =>
+    typeof projects.anyDirty === 'function'
+      ? projects.anyDirty()
+      : !!projects.project()?.files.some((file) => projects.live(file.id)?.dirty);
   const stale = () => {
     const successful = state()?.successful,
       project = projects.project();

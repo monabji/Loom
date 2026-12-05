@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onCleanup, type Accessor } from 'solid-js';
+import { createEffect, createSignal, onCleanup, type Accessor } from 'solid-js';
 import type {
   ProjectCommand,
   ProjectResult,
@@ -21,11 +21,6 @@ export function createProjectSearch(workspace: {
   let epoch = 0,
     projectId: string | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const revision = createMemo(() =>
-    JSON.stringify(
-      workspace.project()?.files.map((file) => [file.id, file.path, file.revision, file.deleted]),
-    ),
-  );
   createEffect(() => {
     const id = workspace.project()?.id;
     if (id !== projectId) {
@@ -54,7 +49,6 @@ export function createProjectSearch(workspace: {
     }
   }
   createEffect(() => {
-    revision();
     const q = query().trim(),
       paused = composing(),
       generation = ++epoch;

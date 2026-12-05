@@ -1,4 +1,11 @@
 /* Canonical runtime tokens. */
+@font-face {
+  font-family: 'Manrope';
+  src: url('/fonts/Manrope-variable.ttf') format('truetype');
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
 :root {
   color-scheme: dark;
   --surface-sidebar: #171717;
@@ -48,9 +55,19 @@
   --scroll-track: transparent;
   --scroll-hover: #929292;
   --scroll-active: #b5b5b5;
-  --font-ui: Arial, Helvetica, sans-serif;
-  --font-source: 'DejaVu Sans Mono', 'Liberation Mono', monospace;
+  --border-subtle: color-mix(in srgb, var(--border) 60%, transparent);
+  --font-ui:
+    'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, 'Liberation Sans',
+    sans-serif;
+  --font-mono: var(--font-source);
+  --font-source: 'DejaVu Sans Mono', 'Liberation Mono', 'Cascadia Mono', monospace;
   --font-paper: 'Liberation Serif', 'Times New Roman', serif;
+  --text-2xs: 11px;
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-md: 14px;
+  --text-lg: 16px;
+  --text-xl: 20px;
   --radius-control: 12px;
   --radius-panel: 20px;
   --radius-pill: 999px;
