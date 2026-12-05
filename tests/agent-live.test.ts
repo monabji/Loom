@@ -18,7 +18,7 @@ it.skipIf(!live)(
     try {
       await writeFile(join(dir, 'main.tex'), 'Synthetic paper.');
       open = await OpenCodeAdapter.owned(dir);
-      expect(open.version).toBe('2.2.1');
+      expect(open.version).toMatch(/^\d+\.\d+\.\d+/);
       expect((await open.models(dir)).length).toBeGreaterThan(0);
       const id = await open.create(dir);
       expect((await open.session(id)).location).toMatchObject({ directory: dir });
@@ -27,7 +27,7 @@ it.skipIf(!live)(
       expect(await open.active(id)).toBe(false);
       await open.stream();
       codex = await CodexAdapter.owned(dir);
-      expect(codex.version).toMatch(/^0\.159\./);
+      expect(codex.version).toMatch(/^\d+\.\d+\.\d+/);
       expect((await codex.models(dir)).length).toBeGreaterThan(0);
       const thread = await codex.create(dir);
       expect((await codex.session(thread)).location).toMatchObject({ directory: dir });

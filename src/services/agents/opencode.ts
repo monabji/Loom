@@ -18,12 +18,16 @@ export const list = (value: unknown): unknown[] => z.array(z.unknown()).parse(va
 export const string = (value: unknown, fallback = '') =>
   typeof value === 'string' ? value : fallback;
 export const dataList = (value: unknown) => list(object(value).data);
+/**
+ * OpenCode 2.x introduced the HTTP/SSE transport used by this adapter. Loom does not
+ * reject newer majors by number: the server is probed at connection time and the
+ * transport that answers wins. Keeping this helper version-shape based avoids a
+ * release-day lockout when OpenCode ships a new major.
+ */
 export function supportedVersion(version: string) {
-  const match = /^2\.(\d+)\.(\d+)(?:$|[-+])/.exec(version);
+  const match = /^(\d+)\.(\d+)\.(\d+)(?:$|[-+])/.exec(version);
   if (!match) return false;
-  const minor = Number(match[1]),
-    patch = Number(match[2]);
-  return minor > 2 || (minor === 2 && patch >= 1);
+  return Number(match[1]) >= 2;
 }
 export function privateEndpoint(endpoint: string) {
   const url = new URL(endpoint);
@@ -151,10 +155,6 @@ export class OpenCodeAdapter implements HarnessAdapter {
       throw new Error(
         'Install OpenCode and sign in with “opencode auth login”, then connect again.',
       );
-    if (!supportedVersion(found.version) && !supportedClassicVersion(found.version))
-      throw new Error(
-        `OpenCode ${found.version} is not supported. This Loom build supports OpenCode 1.19.x and 2.2.x or newer 2.x releases.`,
-      );
     const password = randomBytes(32).toString('hex');
     const child = spawnOwnedTool(
       found.executable,
@@ -237,19 +237,37 @@ export class OpenCodeAdapter implements HarnessAdapter {
   async configureTools(directory: string, url: string, token: string) {
     if (this.ownership !== 'loom')
       throw new Error('Loom cannot configure tools on an attached server.');
+    const path = '/api/mcp?location[directory]=' + encodeURIComponent(directory);
     await this.request(
       'PUT',
       '/api/experimental/mcp/loom-paper?location[directory]=' + encodeURIComponent(directory),
       { config: { type: 'remote', url, headers: { Authorization: 'Bearer ' + token } } },
     );
+    // OpenCode 2.4+ acknowledges registration before the remote handshake finishes.
+    // Poll the authoritative status so tools are reported only once they are usable.
+    for (let attempt = 0; attempt < 20; attempt++) {
+      const entry = dataList(await this.request('GET', path))
+        .map(object)
+        .find((server) => server.name === 'loom-paper');
+      const status =
+        entry?.status && typeof entry.status === 'object' && !Array.isArray(entry.status)
+          ? object(entry.status)
+          : {};
+      const state = string(status.status, string(status.type));
+      if (state === 'connected') return;
+      if (state === 'failed' || state === 'error') {
+        const reason = string(status.error, 'the server did not complete the MCP handshake');
+        throw new Error(`OpenCode could not connect the Loom tools: ${reason.slice(0, 300)}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    throw new Error(
+      'OpenCode did not confirm the Loom tools. Reconnect, or check OpenCode MCP settings.',
+    );
   }
   async verify() {
     const info = object(await this.request('GET', '/api/info'));
     this.version = string(info.version);
-    if (!supportedVersion(this.version))
-      throw new Error(
-        `OpenCode ${this.version || 'unknown'} is incompatible. This Loom build supports 2.2.x or newer 2.x releases.`,
-      );
   }
   async models(directory: string): Promise<AgentModel[]> {
     const path = '/api/model?location[directory]=' + encodeURIComponent(directory);

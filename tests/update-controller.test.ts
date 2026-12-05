@@ -114,6 +114,69 @@ it('reports unsupported builds without touching the updater', () => {
     canCheck: false,
     reason: 'Run the packaged AppImage.',
   });
-  expect(controller.check().ok).toBe(true);
+  controller.check();
   expect(updater.checkForUpdates).not.toHaveBeenCalled();
+});
+
+it('checks the latest GitHub release on a build that cannot self-update', async () => {
+  const controller = new UpdateController({
+    updater: undefined,
+    releaseCheck: async () => ({
+      version: '0.1.0',
+      notes: '<p>Latest stable release.</p>',
+      releaseUrl: 'https://github.com/monabji/loom/releases/tag/v0.1.0',
+    }),
+    currentVersion: '0.1.0',
+    platform: 'linux',
+    arch: 'x64',
+    electron: '45.0.0',
+    supported: false,
+    reason: 'Install the AppImage to enable in-app updates.',
+    releaseUrl: 'https://github.com/monabji/loom/releases',
+    preferences: { autoCheck: true, skippedVersion: null, lastCheckedAt: 0 },
+    persist: () => {},
+    now: () => 2_000,
+  });
+  expect(controller.state()).toMatchObject({ phase: 'idle', canCheck: true });
+  controller.check();
+  expect(controller.state().phase).toBe('checking');
+  await vi.waitFor(() => expect(controller.state().phase).toBe('up-to-date'));
+  expect(controller.state()).toMatchObject({
+    latestVersion: '0.1.0',
+    releaseNotes: 'Latest stable release.',
+    canDownload: false,
+    canInstall: false,
+    checkedAt: 2_000,
+  });
+});
+
+it('offers a newer release as an external download when self-update is unavailable', async () => {
+  const controller = new UpdateController({
+    updater: undefined,
+    releaseCheck: async () => ({ version: 'v0.2.2' }),
+    currentVersion: '0.2.1',
+    platform: 'linux',
+    arch: 'x64',
+    electron: '45.0.0',
+    supported: false,
+    releaseUrl: 'https://github.com/monabji/loom/releases',
+    preferences: { autoCheck: true, skippedVersion: null, lastCheckedAt: 0 },
+    persist: () => {},
+  });
+  controller.check();
+  await vi.waitFor(() => expect(controller.state().phase).toBe('available'));
+  expect(controller.state()).toMatchObject({
+    latestVersion: '0.2.2',
+    canDownload: false,
+    canInstall: false,
+  });
+  expect(controller.download()).toMatchObject({ ok: false });
+});
+
+it('compares release versions without treating equal versions as updates', async () => {
+  const { compareVersions } = await import('../src/main/update-controller');
+  expect(compareVersions('0.2.1', '0.2.1')).toBe(0);
+  expect(compareVersions('v0.2.2', '0.2.1')).toBe(1);
+  expect(compareVersions('0.10.0', '0.9.9')).toBe(1);
+  expect(compareVersions('invalid', '0.2.1')).toBe(0);
 });

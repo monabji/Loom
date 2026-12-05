@@ -411,38 +411,38 @@ export function createAgentWorkspace(
     const projectId = projects.project()?.id;
     if (projectId) await act({ type: 'cancel', projectId });
   }
-  async function attachFiles() {
+  async function attachFiles(): Promise<boolean> {
     const projectId = projects.project()?.id;
-    if (!projectId || !window.loom || busy()) return;
+    if (!projectId || !window.loom || busy()) return false;
     const limit = 20 - attachments().length;
     if (!limit) {
       setError('Attach up to 20 files per request.');
-      return;
+      return false;
     }
     const current = generation;
     setBusy(true);
     try {
       const result = await window.loom.chooseAttachments({ projectId, limit });
-      if (current !== generation || projects.project()?.id !== projectId) return;
+      if (current !== generation || projects.project()?.id !== projectId) return false;
       if (!result.ok) {
         setError(result.error.message);
-        return;
+        return false;
       }
-      if (!result.value.cancelled) {
-        if (result.value.imported) await projects.command({ type: 'refresh' });
-        if (current !== generation || projects.project()?.id !== projectId) return;
-        const paths = [...new Set([...attachments(), ...result.value.paths])];
-        if (paths.length > 20) {
-          setError('Attach up to 20 files per request.');
-          return;
-        }
-        setAttachments(paths);
-        setError('');
-        if (result.value.imported)
-          report(
-            `${result.value.imported} file${result.value.imported === 1 ? '' : 's'} copied into this paper.`,
-          );
+      if (result.value.cancelled) return false;
+      if (result.value.imported) await projects.command({ type: 'refresh' });
+      if (current !== generation || projects.project()?.id !== projectId) return false;
+      const paths = [...new Set([...attachments(), ...result.value.paths])];
+      if (paths.length > 20) {
+        setError('Attach up to 20 files per request.');
+        return false;
       }
+      setAttachments(paths);
+      setError('');
+      if (result.value.imported)
+        report(
+          `${result.value.imported} file${result.value.imported === 1 ? '' : 's'} copied into this paper.`,
+        );
+      return paths.length > 0;
     } finally {
       if (current === generation) setBusy(false);
     }

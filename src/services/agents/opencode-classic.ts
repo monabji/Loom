@@ -9,7 +9,11 @@ import type { AgentMessage, AgentModel, AgentSettings } from '../../contracts/ag
 import type { spawnOwnedTool } from '../latex/tools';
 import { list, object, privateEndpoint, string, type HarnessAdapter } from './opencode';
 
-export const supportedClassicVersion = (version: string) => /^1\.19\.\d+(?:$|[-+])/.test(version);
+/**
+ * The 1.x session transport is selected by API generation, not an exact patch
+ * release. Health checks and the live endpoint remain the compatibility gate.
+ */
+export const supportedClassicVersion = (version: string) => /^1\.\d+\.\d+(?:$|[-+])/.test(version);
 const query = (directory: string) => '?directory=' + encodeURIComponent(directory);
 const sessionPath = (id: string) => '/session/' + encodeURIComponent(id);
 
@@ -97,10 +101,8 @@ export class OpenCodeClassicAdapter implements HarnessAdapter {
     }
     if (!health) throw new Error('OpenCode did not report a healthy server.');
     this.version = string(health.version);
-    if (health.healthy !== true || !supportedClassicVersion(this.version))
-      throw new Error(
-        `OpenCode ${this.version || 'unknown'} is incompatible. This adapter supports 1.19.x.`,
-      );
+    if (health.healthy !== true)
+      throw new Error(`OpenCode ${this.version || 'unknown'} reported an unhealthy server.`);
   }
   async configureTools(directory: string, url: string, token: string) {
     if (this.ownership !== 'loom')

@@ -274,6 +274,15 @@ export function Workspace() {
     setNewChatProject(null);
     setConnectionsOpen(true);
   };
+  const uploadAgentFiles = async () => {
+    if (await agent.attachFiles()) {
+      agent.setOpen(true);
+      setNotice('Files attached to the agent request. Name them in your prompt or send now.');
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLTextAreaElement>('.agent-prompt')?.focus(),
+      );
+    }
+  };
   const newChat = () => {
     const projectId = projects.project()?.id;
     if (!projectId || agent.busy()) return;
@@ -611,9 +620,17 @@ export function Workspace() {
         id: 'new-file',
         label: 'New file in project',
         group: 'File',
-        icon: 'plus',
+        icon: 'filePlus',
         disabled: !hasProject,
         run: () => void projects.newFile(),
+      },
+      {
+        id: 'upload-files',
+        label: 'Upload files for the agent',
+        group: 'File',
+        icon: 'upload',
+        disabled: !hasProject || agent.busy() || !!agent.state()?.running,
+        run: () => void uploadAgentFiles(),
       },
       {
         id: 'find',
@@ -770,6 +787,7 @@ export function Workspace() {
         icon: 'update',
         run: () => {
           setDialog('updates');
+          void updates.check();
         },
       },
       {
@@ -1030,6 +1048,14 @@ export function Workspace() {
           }}
         />
         <IconButton
+          label="Check for updates"
+          icon="update"
+          onClick={() => {
+            setDialog('updates');
+            void updates.check();
+          }}
+        />
+        <IconButton
           label="Workspace settings"
           icon="settings"
           onClick={() => setDialog('settings')}
@@ -1192,6 +1218,7 @@ export function Workspace() {
                 workspace={projects}
                 chats={<AgentChats agent={agent} onConnect={agentConnect} onNewChat={newChat} />}
                 onNewChat={newChat}
+                onUpload={() => void uploadAgentFiles()}
                 tab={layout().tab}
                 onTabChange={(tab) => update({ tab })}
                 onSettings={() => setDialog('projects')}
@@ -1230,6 +1257,14 @@ export function Workspace() {
               </section>
             </Show>
             <footer class="sidebar-footer">
+              <IconButton
+                label="Check for updates"
+                icon="update"
+                onClick={() => {
+                  setDialog('updates');
+                  void updates.check();
+                }}
+              />
               <IconButton
                 label="Workspace settings"
                 icon="settings"
@@ -1511,7 +1546,7 @@ export function Workspace() {
                     when={projects.file()}
                     fallback={
                       <EmptyState icon="file" title="Your project is ready">
-                        <p>Choose + in Files to create your first source file.</p>
+                        <p>Choose the new-file icon in Files to create your first source file.</p>
                         <button class="secondary-button" onClick={() => void projects.newFile()}>
                           New file
                         </button>
@@ -2162,6 +2197,10 @@ export function Workspace() {
               onNewChat={() => {
                 setDialog(null);
                 newChat();
+              }}
+              onUpload={() => {
+                setDialog(null);
+                void uploadAgentFiles();
               }}
               onNavigate={() => setDialog(null)}
               onSettings={() => setDialog('projects')}

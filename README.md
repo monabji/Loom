@@ -18,6 +18,8 @@ Download the latest AppImage from [GitHub Releases](https://github.com/monabji/L
 - Edits multi-file LaTeX projects with tabs, quick open, a command palette and a source outline.
 - Builds PDFs locally with `latexmk` and moves between source and preview with SyncTeX.
 - Searches arXiv, the project bibliography and an optional local Zotero library. Inserts citations and edits BibTeX beside the paper.
+- Uploads reference PDFs, text and images into the paper from the Files toolbar and attaches them to the agent request.
+- Checks GitHub Releases for updates, reports when the installed build is current and installs AppImage updates after confirmation.
 - Connects OpenCode or Codex with the models, authentication, tools and permissions configured in each program.
 - Runs one agent turn at a time per project. Recent conversation context stays available when you switch agents.
 - Sends build diagnostics and the relevant source to an agent when you ask it to fix a build.
@@ -90,7 +92,7 @@ See [CHANGELOG.md](CHANGELOG.md) and the [0.2.1 release notes](docs/releases/0.2
 - Node.js `^22.13.0`, `^24.0.0` or `>=26.0.0`, with npm 11 or newer. Continuous integration uses Node.js 26.7.0 and npm 11.19.0.
 - Git for the Git panel and source exports.
 - A LaTeX installation with `latexmk` and `pdflatex`, `xelatex` or `lualatex`. SyncTeX, BibTeX or Biber and TexLab enable navigation, bibliography and language features.
-- OpenCode 1.19.x, OpenCode 2.2.x or newer 2.x, or Codex 0.159.x for agent work. Each program needs its own installation and authentication.
+- OpenCode 1.19 or newer, or Codex 0.159 or newer, for agent work. Loom negotiates the native protocol at connection time, so current releases work without a matching Loom version. Each program needs its own installation and authentication.
 
 ## Build from source
 
@@ -141,4 +143,4 @@ Questions and early ideas belong in [GitHub Discussions](https://github.com/mona
 
 ## License
 
-Loom's source code is available under the [MIT License](LICENSE). Third-party assets may use other terms. See the [brand assets](design/brand/README.md), the [bundled font license](design/brand/fonts/OFL.txt) and [provider mark attribution](src/renderer/ui/provider-assets/README.md).
+Copyright (C) 2026 Loom contributors. Loom's source code is free software available under the [GNU General Public License v3.0 or later](LICENSE) (GPL-3.0-or-later): you may redistribute and/or modify it under those terms, and distributed copies and modifications must remain under the GPL with their source code. The Loom name and logo are not covered by the GPL; their use in distributed builds is governed by the [trademark policy](TRADEMARK.md). Third-party assets may use other terms. See the [brand assets](design/brand/README.md), the [bundled font license](design/brand/fonts/OFL.txt) and [provider mark attribution](src/renderer/ui/provider-assets/README.md).

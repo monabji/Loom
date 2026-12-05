@@ -7,6 +7,13 @@ type UpdateInfoLike = {
   releaseDate?: string;
 };
 type ProgressLike = { percent: number; transferred: number; total: number };
+export type ReleaseInfo = {
+  version: string;
+  notes?: string | null;
+  releaseDate?: string;
+  releaseUrl?: string;
+};
+export type ReleaseCheck = () => Promise<ReleaseInfo>;
 
 export interface UpdateAdapter {
   autoDownload: boolean;
@@ -27,6 +34,7 @@ export type UpdatePreferences = {
 
 type Options = {
   updater: UpdateAdapter | undefined;
+  releaseCheck?: ReleaseCheck;
   currentVersion: string;
   platform: string;
   arch: string;
@@ -42,6 +50,33 @@ type Options = {
 
 const CHECK_INTERVAL = 24 * 60 * 60 * 1000;
 const clamp = (value: number) => Math.max(0, Math.min(100, value));
+
+function versionParts(value: string): [number, number, number] | null {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)/.exec(value.trim());
+  if (!match) return null;
+  return [Number(match[1]), Number(match[2]), Number(match[3])];
+}
+
+/** Compare stable release versions without treating a newer tag as a downgrade. */
+export function compareVersions(left: string, right: string): number {
+  const a = versionParts(left),
+    b = versionParts(right);
+  if (!a || !b) return 0;
+  for (let index = 0; index < 3; index++) {
+    if (a[index] !== b[index]) return a[index] > b[index] ? 1 : -1;
+  }
+  return 0;
+}
+
+function safeReleaseUrl(value: string | undefined, fallback: string): string {
+  try {
+    const url = new URL(value ?? fallback);
+    if (url.protocol !== 'https:' || url.hostname !== 'github.com') return fallback;
+    return url.href;
+  } catch {
+    return fallback;
+  }
+}
 
 function notes(value: UpdateInfoLike['releaseNotes']): string | undefined {
   if (!value) return undefined;
@@ -69,13 +104,14 @@ export class UpdateController {
 
   constructor(private readonly options: Options) {
     this.now = options.now ?? Date.now;
+    const canCheck = (options.supported && !!options.updater) || !!options.releaseCheck;
     this.current = {
-      phase: options.supported ? 'idle' : 'unsupported',
+      phase: canCheck ? 'idle' : 'unsupported',
       currentVersion: options.currentVersion,
       autoCheck: options.preferences.autoCheck,
       skipped: false,
       supported: options.supported,
-      canCheck: options.supported,
+      canCheck,
       canDownload: false,
       canInstall: false,
       reason: options.reason,
@@ -158,7 +194,7 @@ export class UpdateController {
   }
 
   check(): UpdateResult {
-    if (!this.options.supported || !this.options.updater) return { ok: true, value: this.state() };
+    if (!this.current.canCheck) return { ok: true, value: this.state() };
     if (this.current.phase === 'checking' || this.current.phase === 'downloading')
       return { ok: true, value: this.state() };
     this.options.preferences.lastCheckedAt = this.now();
@@ -171,15 +207,55 @@ export class UpdateController {
       canDownload: false,
       canInstall: false,
     });
-    void this.options.updater.checkForUpdates().catch((error: unknown) =>
+    if (this.options.supported && this.options.updater) {
+      void this.options.updater.checkForUpdates().catch((error: unknown) =>
+        this.set({
+          phase: 'error',
+          error: error instanceof Error ? error.message.slice(0, 2000) : 'Update check failed.',
+          canCheck: true,
+          canDownload: !!this.current.latestVersion,
+        }),
+      );
+    } else {
+      void this.checkRelease();
+    }
+    return { ok: true, value: this.state() };
+  }
+
+  /** Check-only builds (an unpacked package or a platform without self-update). */
+  private async checkRelease(): Promise<void> {
+    const check = this.options.releaseCheck;
+    if (!check) return;
+    try {
+      const release = await check();
+      const latest = release.version.trim().replace(/^v/, '');
+      if (!versionParts(latest)) throw new Error('The latest release has an invalid version.');
+      const available = compareVersions(latest, this.options.currentVersion) > 0;
+      this.set({
+        phase: available ? 'available' : 'up-to-date',
+        latestVersion: latest,
+        releaseNotes: notes(release.notes),
+        releaseDate: release.releaseDate,
+        releaseUrl: safeReleaseUrl(release.releaseUrl, this.current.releaseUrl),
+        skipped: available && this.options.preferences.skippedVersion === latest,
+        checkedAt: this.now(),
+        error: undefined,
+        canCheck: true,
+        canDownload: false,
+        canInstall: false,
+      });
+    } catch (error) {
       this.set({
         phase: 'error',
-        error: error instanceof Error ? error.message.slice(0, 2000) : 'Update check failed.',
+        error:
+          error instanceof Error
+            ? error.message.slice(0, 2000)
+            : 'The latest release could not be checked.',
         canCheck: true,
-        canDownload: !!this.current.latestVersion,
-      }),
-    );
-    return { ok: true, value: this.state() };
+        canDownload: false,
+        canInstall: false,
+      });
+    }
   }
 
   download(): UpdateResult {
@@ -276,7 +352,7 @@ export class UpdateController {
 
   automaticCheck(): void {
     if (
-      !this.options.supported ||
+      !this.current.canCheck ||
       !this.options.preferences.autoCheck ||
       this.now() - this.options.preferences.lastCheckedAt < CHECK_INTERVAL
     )

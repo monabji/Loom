@@ -489,8 +489,9 @@ export function AgentConnections(props: {
                   <span class="agent-summary-eyebrow">Local execution</span>
                   <h4>Runtime</h4>
                   <p>
-                    Choose the executable Loom launches on this device. Supported versions: OpenCode
-                    1.19.x and 2.2.x or newer 2.x releases; Codex 0.159.x.
+                    Choose the executable Loom launches on this device. Loom negotiates the protocol
+                    with the installed OpenCode or Codex release at connection time, so newer
+                    versions do not need a Loom update.
                   </p>
                 </div>
                 <label class="agent-runtime-field">

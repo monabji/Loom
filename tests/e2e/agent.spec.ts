@@ -697,6 +697,15 @@ test('partial cancellation, retained draft and project chat continuation after r
     .fill('Perform a partial operation.');
   await page.getByRole('button', { name: 'Send to agent', exact: true }).click();
   await expect(page.getByText('First file updated; continuing…', { exact: true })).toBeVisible();
+  const thinking = page.locator('.agent-activity');
+  await expect(thinking).toContainText('Thinking');
+  await expect(thinking.locator('.agent-activity-dots > span')).toHaveCount(3);
+  expect(
+    await thinking
+      .locator('.agent-activity-dots > span')
+      .first()
+      .evaluate((element) => getComputedStyle(element).animationName),
+  ).toBe('agent-thinking-dot');
   await page
     .getByRole('textbox', { name: 'Ask about your paper' })
     .fill('Keep this next draft across reconnect.');
@@ -929,6 +938,23 @@ test('native attachment picker preserves cancellation, rejects outside-paper fil
   await expect(
     page.getByRole('button', { name: 'Remove selected passage main.tex' }),
   ).toBeVisible();
+});
+
+test('sidebar upload imports a source file and attaches it to the agent request', async () => {
+  const pdf = Buffer.from('%PDF-1.7\nsynthetic sidebar reference\n%%EOF\n');
+  const sourceFile = join(directory, 'sidebar-reference.pdf');
+  await writeFile(sourceFile, pdf);
+  await stubNativeOpenDialog([sourceFile]);
+  await page.getByRole('button', { name: 'Upload files for the agent', exact: true }).click();
+  const chip = page.getByRole('button', { name: /Remove attached file loom-import-.*\.pdf/ });
+  await expect(chip).toBeVisible();
+  const name = (await chip.getAttribute('aria-label'))!.replace('Remove attached file ', '');
+  expect(await readFile(join(root, name))).toEqual(pdf);
+  await expect(page.getByRole('textbox', { name: 'Ask about your paper' })).toBeFocused();
+  await expect(
+    page.getByText('Files attached to the agent request. Name them in your prompt or send now.'),
+  ).toBeVisible();
+  await expect(page.locator('.agent-message-user')).toHaveCount(0);
 });
 
 test('picker copies outside images and retains project files in a mixed selection', async () => {
@@ -1389,8 +1415,10 @@ test('native computation activity exposes the reported command and result', asyn
   });
   await details.locator('summary').scrollIntoViewIfNeeded();
   await expect(details.locator('summary')).toBeInViewport();
-  await page.getByText('Tool activity · completed').scrollIntoViewIfNeeded();
-  await expect(page.getByText('Tool activity · completed')).toBeInViewport();
+  await expect(page.locator('.agent-tool-call summary .agent-tool-name')).toHaveText('bash');
+  await expect(page.locator('.agent-tool-call summary .agent-tool-status')).toContainText(
+    'completed',
+  );
 });
 
 test('packaged large project stays editable during compilation and streamed agent output', async ({}, testInfo) => {

@@ -15,8 +15,8 @@
     "dev": "electron-vite dev",
     "dev:ui": "vite --config vite.renderer.config.mts --host 127.0.0.1",
     "start": "electron-vite preview",
-    "format": "prettier --write src tests scripts examples docs README.md CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md CHANGELOG.md ROADMAP.md GOVERNANCE.md SUPPORT.md CITATION.cff *.ts *.mts *.json .github",
-    "format:check": "prettier --check src tests scripts examples docs README.md CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md CHANGELOG.md ROADMAP.md GOVERNANCE.md SUPPORT.md CITATION.cff *.ts *.mts *.json .github",
+    "format": "prettier --write src tests scripts examples docs README.md CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md CHANGELOG.md ROADMAP.md GOVERNANCE.md SUPPORT.md TRADEMARK.md CITATION.cff *.ts *.mts *.json .github",
+    "format:check": "prettier --check src tests scripts examples docs README.md CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md CHANGELOG.md ROADMAP.md GOVERNANCE.md SUPPORT.md TRADEMARK.md CITATION.cff *.ts *.mts *.json .github",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:e2e": "playwright test",
@@ -121,6 +121,10 @@
         "to": "notices/Loom-LICENSE.txt"
       },
       {
+        "from": "TRADEMARK.md",
+        "to": "notices/Loom-Trademark.txt"
+      },
+      {
         "from": "design/brand/fonts/OFL.txt",
         "to": "notices/Manrope-OFL.txt"
       },
@@ -130,7 +134,7 @@
       }
     ]
   },
-  "license": "MIT",
+  "license": "GPL-3.0-or-later",
   "overrides": {
     "cross-spawn": "8.0.0"
   }

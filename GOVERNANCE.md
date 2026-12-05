@@ -28,6 +28,10 @@ A new maintainer starts with review and triage access. Write access follows afte
 
 `staging` integrates contributions. `main` is the stable branch and the source of releases. Maintainers promote `staging` to `main` through a pull request, run the release checklist and push a version tag. Release assets are built by the release workflow, not uploaded from an unverified local build.
 
+## Trademark
+
+The Loom name and branding are governed by [TRADEMARK.md](TRADEMARK.md). Maintainers decide requests to use the marks beyond what that policy allows, including community packages and mirrors, and approve official builds that carry the Loom branding.
+
 ## Conflict of interest
 
 A maintainer who has a financial or personal interest in a change should say so and let other maintainers decide. This applies to vendor relationships, sponsored work and competing products.

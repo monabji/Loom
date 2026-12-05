@@ -93,4 +93,4 @@ Maintainers merge `staging` into `main`, bump the version, push a tag such as `v
 
 Follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report vulnerabilities through [SECURITY.md](SECURITY.md), not a public issue.
 
-By contributing, you confirm that you have the right to submit the work under the repository's [MIT License](LICENSE).
+By contributing, you confirm that you have the right to submit the work under the repository's [GNU General Public License v3.0 or later](LICENSE) (GPL-3.0-or-later). Contributions are distributed under the GPL, so please only submit work you created or work you have permission to license under the GPL. The Loom name and logo are governed separately by the [trademark policy](TRADEMARK.md); contributions do not grant rights in them.

@@ -41,7 +41,12 @@ export function UpdatesPanel(props: {
           </p>
         </div>
         <span class="update-badge" classList={{ ready: state()?.phase === 'ready' }}>
-          <Icon name={state()?.phase === 'ready' ? 'check' : 'download'} size={15} />
+          <Icon
+            name={
+              state()?.phase === 'ready' || state()?.phase === 'up-to-date' ? 'check' : 'download'
+            }
+            size={15}
+          />
           {state()?.phase === 'unsupported'
             ? 'Manual updates'
             : state()?.phase === 'available'
@@ -52,7 +57,11 @@ export function UpdatesPanel(props: {
                   ? 'Downloading'
                   : state()?.phase === 'checking'
                     ? 'Checking'
-                    : 'Up to date'}
+                    : state()?.phase === 'up-to-date'
+                      ? 'Up to date'
+                      : state()?.phase === 'error'
+                        ? 'Check failed'
+                        : 'Not checked'}
         </span>
       </header>
 
@@ -71,14 +80,27 @@ export function UpdatesPanel(props: {
       >
         {(value) => (
           <>
-            <Show when={value().phase === 'unsupported'}>
+            <Show when={!value().supported && value().reason}>
               <p class="muted">{value().reason}</p>
-              <button class="secondary-button" onClick={() => void props.updates.openRelease()}>
-                Open GitHub releases
-              </button>
             </Show>
 
-            <Show when={value().latestVersion}>
+            <Show when={value().phase === 'up-to-date'}>
+              <div class="update-latest" role="status">
+                <Icon name="check" size={18} />
+                <span>
+                  <strong>You’re on the latest version</strong>
+                  <small>
+                    Loom {value().currentVersion}
+                    {value().latestVersion && value().latestVersion !== value().currentVersion
+                      ? ` · latest release ${value().latestVersion}`
+                      : ''}
+                    {value().checkedAt ? ` · ${checkedLabel(value().checkedAt)}` : ''}
+                  </small>
+                </span>
+              </div>
+            </Show>
+
+            <Show when={value().latestVersion && value().phase !== 'up-to-date'}>
               <div class="update-version-row">
                 <strong>Latest release {value().latestVersion}</strong>
                 <span class="muted">{checkedLabel(value().checkedAt)}</span>
@@ -116,13 +138,29 @@ export function UpdatesPanel(props: {
             </Show>
 
             <div class="button-row">
-              <Show when={value().canCheck}>
+              <Show
+                when={
+                  value().canCheck || value().phase === 'checking' || value().phase === 'up-to-date'
+                }
+              >
                 <button
-                  class="secondary-button"
-                  disabled={props.updates.busy()}
+                  class={
+                    value().canDownload || value().canInstall
+                      ? 'secondary-button'
+                      : 'primary-button'
+                  }
+                  disabled={
+                    props.updates.busy() ||
+                    value().phase === 'checking' ||
+                    value().phase === 'up-to-date'
+                  }
                   onClick={() => void props.updates.check()}
                 >
-                  {props.updates.busy() ? 'Checking…' : 'Check now'}
+                  {value().phase === 'checking' || props.updates.busy()
+                    ? 'Checking…'
+                    : value().phase === 'up-to-date'
+                      ? 'Latest version installed'
+                      : 'Check for updates'}
                 </button>
               </Show>
               <Show when={value().canDownload}>
@@ -132,6 +170,11 @@ export function UpdatesPanel(props: {
                   onClick={() => void props.updates.download()}
                 >
                   Download update
+                </button>
+              </Show>
+              <Show when={value().phase === 'available' && !value().canDownload}>
+                <button class="primary-button" onClick={() => void props.updates.openRelease()}>
+                  Download from GitHub
                 </button>
               </Show>
               <Show when={value().canInstall}>
@@ -176,8 +219,9 @@ export function UpdatesPanel(props: {
               Check for updates automatically once a day
             </label>
             <p class="help-text">
-              Updates are downloaded only after you choose Download. The current AppImage is kept as
-              a rollback copy by the updater.
+              {value().supported
+                ? 'Updates are downloaded only after you choose Download. The current AppImage is kept as a rollback copy by the updater.'
+                : 'This build checks GitHub Releases for the latest version. Install the signed AppImage to enable in-app updates.'}
             </p>
           </>
         )}
@@ -207,11 +251,19 @@ export function AboutPanel(props: {
         <dt>Update channel</dt>
         <dd>Stable · GitHub Releases</dd>
         <dt>License</dt>
-        <dd>MIT · third-party notices included with packaged builds</dd>
+        <dd>GPL-3.0-or-later · third-party notices included with packaged builds</dd>
       </dl>
       <div class="button-row">
-        <button class="secondary-button" onClick={props.onUpdates}>
-          Check for updates
+        <button
+          class="secondary-button"
+          disabled={state()?.phase === 'up-to-date' || props.updates.busy()}
+          onClick={props.onUpdates}
+        >
+          {props.updates.busy() || state()?.phase === 'checking'
+            ? 'Checking…'
+            : state()?.phase === 'up-to-date'
+              ? `Up to date · v${state()?.currentVersion ?? APP_VERSION}`
+              : 'Check for updates'}
         </button>
         <button class="secondary-button" onClick={() => void props.updates.openRelease()}>
           Release notes

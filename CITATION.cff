@@ -5,7 +5,7 @@ abstract: 'A local-first LaTeX research workspace with AI agents, reference sear
 authors:
   - name: 'Loom contributors'
 type: software
-license: MIT
+license: GPL-3.0-or-later
 repository-code: 'https://github.com/monabji/Loom'
 url: 'https://github.com/monabji/Loom'
 version: 0.2.1

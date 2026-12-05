@@ -32,7 +32,7 @@ import {
 import { ServiceController } from './service-controller';
 import { historyCommandSchema } from '../contracts/history';
 import { updateCommandSchema } from '../contracts/update';
-import { UpdateController, type UpdatePreferences } from './update-controller';
+import { UpdateController, type ReleaseCheck, type UpdatePreferences } from './update-controller';
 import { autoUpdater } from 'electron-updater';
 import { imageMime } from '../domain/images';
 import { externalReferenceExtension, pdfMime } from '../domain/attachments';
@@ -112,6 +112,50 @@ function writeUpdatePreferences(value: UpdatePreferences): void {
     /* Update preferences are non-critical. */
   }
 }
+
+/**
+ * Read the stable release directly from GitHub when electron-updater cannot install
+ * on this build. This keeps the update button truthful and useful for unpacked,
+ * development, Windows and macOS builds while installation remains AppImage-only.
+ */
+const checkLatestRelease: ReleaseCheck = async () => {
+  let response: Response;
+  try {
+    response = await fetch('https://api.github.com/repos/monabji/loom/releases/latest', {
+      headers: {
+        Accept: 'application/vnd.github+json',
+        'X-GitHub-Api-Version': '2022-11-28',
+        'User-Agent': 'Loom-Update-Checker',
+      },
+      redirect: 'error',
+      signal: AbortSignal.timeout(12_000),
+    });
+  } catch {
+    throw new Error('Could not reach GitHub Releases. Check your connection and try again.');
+  }
+  if (!response.ok) {
+    if (response.status === 403 || response.status === 429)
+      throw new Error('GitHub is limiting update checks. Wait a few minutes and try again.');
+    throw new Error(`GitHub Releases returned HTTP ${response.status}. Try again later.`);
+  }
+  let value: unknown;
+  try {
+    value = await response.json();
+  } catch {
+    throw new Error('GitHub Releases returned an unreadable response. Try again.');
+  }
+  const release = value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+  const tag = typeof release.tag_name === 'string' ? release.tag_name : '';
+  const version = tag.replace(/^v/, '').trim();
+  if (!/^\d+\.\d+\.\d+(?:$|[-+])/.test(version))
+    throw new Error('The latest GitHub release does not have a valid version.');
+  return {
+    version,
+    notes: typeof release.body === 'string' ? release.body : undefined,
+    releaseDate: typeof release.published_at === 'string' ? release.published_at : undefined,
+    releaseUrl: typeof release.html_url === 'string' ? release.html_url : undefined,
+  };
+};
 
 /** Persist a bounded local crash record so failures are diagnosable without telemetry. */
 function recordFailure(kind: string, value: unknown): void {
@@ -238,12 +282,13 @@ if (!locked) {
     const updateSupported =
       app.isPackaged && process.platform === 'linux' && !!process.env.APPIMAGE;
     const updateReason = !app.isPackaged
-      ? 'In-app updates are available in the packaged AppImage.'
+      ? 'Development builds check GitHub Releases, but install a production build to receive updates.'
       : process.platform !== 'linux'
-        ? 'Self-update is not enabled on this platform yet. Download releases from GitHub.'
-        : 'Run the AppImage to use in-app updates.';
+        ? 'This build checks GitHub Releases, but in-app installation is not enabled on this platform yet.'
+        : 'This build checks GitHub Releases, but in-app installation requires the AppImage.';
     updates = new UpdateController({
       updater: updateSupported ? autoUpdater : undefined,
+      releaseCheck: updateSupported ? undefined : checkLatestRelease,
       currentVersion: app.getVersion(),
       platform: process.platform,
       arch: process.arch,

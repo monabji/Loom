@@ -2,6 +2,20 @@
 
 All notable changes to Loom are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- Loom's source code is now licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later), replacing the MIT License. Distributed copies and modifications must remain under the GPL with their source code.
+- Agent connections no longer reject a provider because of its version number. Loom negotiates the installed OpenCode or Codex protocol at connection time, so newer provider releases work without a matching Loom build.
+- Native tool activity is compact by default, with a single-line command preview and a bounded, scroll-free output disclosure.
+
+### Added
+
+- An update button in the workspace toolbar, sidebar and update center. A check against the latest GitHub release reports when Loom is current and disables the action, including for builds that cannot self-update.
+- Source upload from the sidebar Files toolbar. Uploaded references and images are copied into the paper and attached to the current agent request, so the author can name them directly in a prompt.
+- A [trademark policy](TRADEMARK.md) covering use of the Loom name, logo and app icon in distributed builds. The GPL does not grant trademark rights; distributed forks must use their own branding.
+
 ## [0.2.1] - 2026-12-05
 
 ### Fixed

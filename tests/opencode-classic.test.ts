@@ -121,7 +121,8 @@ it('uses the classic API for directory-bound turns, permissions, questions and t
   const adapter = new OpenCodeClassicAdapter(`http://127.0.0.1:${address.port}`, 'password');
   try {
     expect(supportedClassicVersion('1.19.0')).toBe(true);
-    expect(supportedClassicVersion('1.20.0')).toBe(false);
+    expect(supportedClassicVersion('1.20.0')).toBe(true);
+    expect(supportedClassicVersion('2.0.0')).toBe(false);
     await adapter.verify();
     const models = await adapter.models('/paper');
     expect(models).toEqual([

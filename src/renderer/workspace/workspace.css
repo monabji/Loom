@@ -2375,6 +2375,9 @@ dialog:has(.agent-image-expanded-canvas) {
   font-size: 11px;
   margin: 8px 0;
 }
+.agent-message-tool {
+  margin: 5px 0;
+}
 .agent-execution {
   margin-top: 6px;
   font-size: 12px;
@@ -2391,14 +2394,97 @@ dialog:has(.agent-image-expanded-canvas) {
   display: block;
   margin-top: 8px;
 }
-.agent-execution pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 200px;
-  overflow: auto;
+.agent-tool-call {
+  margin-top: 2px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+}
+.agent-tool-call[open] {
+  border-color: var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-raised) 55%, transparent);
+}
+.agent-tool-call > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 6px;
+  list-style: none;
+}
+.agent-tool-call > summary::-webkit-details-marker {
+  display: none;
+}
+.agent-tool-chevron {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-muted);
+  transition: transform var(--duration-normal) var(--ease-standard);
+}
+.agent-tool-call[open] .agent-tool-chevron {
+  transform: rotate(90deg);
+}
+.agent-tool-name {
+  flex: none;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.agent-tool-preview {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: 11px/1.5 var(--font-source);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-tool-status {
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  color: var(--text-muted);
+  font-size: 9px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.agent-tool-detail {
+  padding: 2px 8px 8px 26px;
+}
+.agent-tool-detail pre {
+  max-height: none;
+  margin: 4px 0 9px;
+  overflow: visible;
   padding: 8px;
   border-radius: var(--radius-control);
   background: var(--surface-editor);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.agent-tool-output-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.agent-tool-output-heading strong {
+  margin-top: 8px;
+}
+.agent-tool-output-heading .text-button {
+  font-size: 11px;
+}
+.agent-tool-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 6px;
+  color: var(--text-muted);
+}
+.agent-tool-truncated {
+  display: block;
+  margin-top: -4px;
 }
 @media (max-height: 650px) {
   .agent-execution {
@@ -2408,14 +2494,10 @@ dialog:has(.agent-image-expanded-canvas) {
   .agent-execution strong {
     margin-top: 2px;
   }
-  .agent-execution pre {
+  .agent-tool-detail pre {
     margin: 2px 0;
     padding: 3px 6px;
-    max-height: 75px;
   }
-}
-.agent-message-tool > div {
-  font-family: var(--font-source);
 }
 .agent-chat-guidance,
 .agent-activity {
@@ -2423,6 +2505,42 @@ dialog:has(.agent-image-expanded-canvas) {
   font-size: 12px;
   line-height: 1.6;
   margin: 8px 0;
+}
+.agent-activity {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.agent-activity-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 1em;
+}
+.agent-activity-dots > span {
+  width: 4px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: currentColor;
+  animation: agent-thinking-dot 1.15s var(--ease-standard) infinite both;
+}
+.agent-activity-dots > span:nth-child(2) {
+  animation-delay: 0.14s;
+}
+.agent-activity-dots > span:nth-child(3) {
+  animation-delay: 0.28s;
+}
+@keyframes agent-thinking-dot {
+  0%,
+  72%,
+  100% {
+    opacity: 0.28;
+    transform: translateY(0) scale(0.8);
+  }
+  36% {
+    opacity: 1;
+    transform: translateY(-2px) scale(1);
+  }
 }
 .agent-follow {
   position: sticky;
@@ -2920,6 +3038,27 @@ dialog:has(.agent-image-expanded-canvas) {
   flex-shrink: 0;
   background: var(--text-primary);
   border-radius: var(--radius-pill);
+}
+.agent-activity.is-working::before {
+  animation: agent-working-pulse 1.6s var(--ease-standard) infinite;
+}
+@keyframes agent-working-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.78);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-activity.is-working::before,
+  .agent-activity-dots > span {
+    animation: none !important;
+    opacity: 0.7;
+  }
 }
 .agent-workspace-panel .composer-area {
   padding: 8px;

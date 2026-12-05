@@ -303,7 +303,14 @@ export class AgentTools {
             ],
           };
         else if (call.method === 'tools/call') {
-          const p = toolInput.parse(call.params);
+          // MCP clients may attach trace/progress metadata under `_meta`; it is
+          // transport metadata, not part of the tool's input schema.
+          const params =
+            call.params && typeof call.params === 'object' && !Array.isArray(call.params)
+              ? { ...(call.params as Record<string, unknown>) }
+              : {};
+          delete params._meta;
+          const p = toolInput.parse(params);
           const value = await this.callTool(p);
           result = { content: [{ type: 'text', text: JSON.stringify(value) }] };
         } else {

@@ -46,8 +46,17 @@ it('exposes authenticated bounded project/build MCP tools without a model execut
       'paper_set_main',
       'build_pdf',
     ]);
-    const structure = (await call('tools/call', { name: 'paper_structure', arguments: {} })).data
-      .result.content[0].text;
+    const structure = (
+      await call('tools/call', {
+        _meta: {
+          callId: 'exec-1',
+          progressToken: 1,
+          'x-codex-turn-metadata': { codex_version: '0.174.0' },
+        },
+        name: 'paper_structure',
+        arguments: {},
+      })
+    ).data.result.content[0].text;
     expect(structure).toContain('Synthetic section');
     expect((await call('tools/call', { name: 'pdf_status', arguments: {} })).status).toBe(200);
     const errors = await call('tools/call', { name: 'paper_diagnostics', arguments: {} });

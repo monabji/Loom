@@ -7,7 +7,7 @@ import {
 } from '../src/services/agents/opencode';
 import { AgentRequestError } from '../src/services/agents/request-error';
 import { sensitiveAllowGlobs, sensitivePathGlobs } from '../src/domain/sensitive';
-it('restricts attachment to explicit loopback origins and rejects unsupported versions', () => {
+it('restricts attachment to explicit loopback origins and keeps version negotiation runtime-based', () => {
   for (const url of [
     'https://127.0.0.1:1',
     'http://localhost:1',
@@ -20,10 +20,10 @@ it('restricts attachment to explicit loopback origins and rejects unsupported ve
   expect(privateEndpoint('http://127.0.0.1:1234')).toBe('http://127.0.0.1:1234');
   expect(supportedVersion('2.2.1')).toBe(true);
   expect(supportedVersion('2.3.0')).toBe(true);
-  expect(supportedVersion('2.3.2')).toBe(true);
   expect(supportedVersion('2.4.0')).toBe(true);
-  expect(supportedVersion('2.1.9')).toBe(false);
-  expect(supportedVersion('3.0.0')).toBe(false);
+  expect(supportedVersion('3.0.0')).toBe(true);
+  expect(supportedVersion('9.1.0')).toBe(true);
+  expect(supportedVersion('1.20.0')).toBe(false);
 });
 it('requires approval outside the paper and denies sensitive files except templates', async () => {
   type Permission = { action: string; resource: string; effect: string };
@@ -239,7 +239,8 @@ it('uses actual structured SDK permission/question bodies, refuses redirects and
     });
     rejectPrompt = false;
     version = '9.0.0';
-    await expect(adapter.verify()).rejects.toThrow('incompatible');
+    await expect(adapter.verify()).resolves.toBeUndefined();
+    expect(adapter.version).toBe('9.0.0');
     redirect = true;
     await expect(adapter.verify()).rejects.toThrow('outcome is uncertain');
     expect(operations.some((o) => o.path === '/unexpected')).toBe(false);

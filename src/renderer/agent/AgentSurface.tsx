@@ -14,7 +14,7 @@ import { ProviderLogo } from '../ui/ProviderLogo';
 import { type AgentWorkspace } from './workspace';
 import { AgentChatMenus } from './AgentMenus';
 import { imageMime } from '../../domain/images';
-import type { AgentTurn } from '../../contracts/agent';
+import type { AgentMessage, AgentTurn } from '../../contracts/agent';
 import { AgentAttachmentCard } from './AgentAttachmentCard';
 export { AgentConnections } from './AgentConnections';
 
@@ -239,6 +239,93 @@ export function AgentChats(props: {
     </div>
   );
 }
+const TOOL_OUTPUT_PREVIEW_LINES = 18;
+const commandPreview = (command: string) => {
+  const line = command.split('\n').find((value) => value.trim()) ?? '';
+  return line.length > 96 ? line.slice(0, 95) + '…' : line;
+};
+
+/** Compact, scroll-free native tool activity. Full output stays one disclosure away. */
+function AgentToolActivity(props: { message: AgentMessage }) {
+  const [showAll, setShowAll] = createSignal(false);
+  const execution = () => props.message.execution;
+  const output = () => execution()?.output ?? '';
+  const outputLines = () => output().split('\n');
+  const hiddenLines = () =>
+    showAll() ? 0 : Math.max(0, outputLines().length - TOOL_OUTPUT_PREVIEW_LINES);
+  const visibleOutput = () =>
+    hiddenLines() ? outputLines().slice(0, TOOL_OUTPUT_PREVIEW_LINES).join('\n') : output();
+  return (
+    <Show
+      when={execution()}
+      fallback={
+        <div class="agent-tool-row" role="status">
+          <Icon name="terminal" size={13} />
+          <span class="agent-tool-name">{props.message.text || 'Tool'}</span>
+          <span class="agent-tool-status">{props.message.state}</span>
+        </div>
+      }
+    >
+      {(value) => (
+        <details
+          class="agent-execution agent-tool-call"
+          onToggle={(event) => {
+            if (!event.currentTarget.open) return;
+            const details = event.currentTarget;
+            requestAnimationFrame(() => {
+              const container = details.closest<HTMLElement>('.agent-messages');
+              if (container)
+                container.scrollTop += Math.max(
+                  0,
+                  details.getBoundingClientRect().bottom -
+                    container.getBoundingClientRect().bottom +
+                    8,
+                );
+            });
+          }}
+        >
+          <summary>
+            <span class="agent-tool-chevron" aria-hidden="true">
+              <Icon name="chevron" size={12} />
+            </span>
+            <Icon name="terminal" size={13} />
+            <span class="agent-tool-name">{props.message.text || 'Command'}</span>
+            <code class="agent-tool-preview">{commandPreview(value().command) || 'Details'}</code>
+            <span class="agent-tool-status">{props.message.state}</span>
+          </summary>
+          <div class="agent-tool-detail">
+            <small>
+              Files read by this command may not be shown. Ask the agent to identify the inputs
+              used.
+            </small>
+            <strong>Command</strong>
+            <pre>{value().command}</pre>
+            <div class="agent-tool-output-heading">
+              <strong>
+                Output {value().exitCode !== null ? `· exit ${value().exitCode}` : ''}
+              </strong>
+              <Show when={hiddenLines()}>
+                <button class="text-button" onClick={() => setShowAll(true)}>
+                  Show {hiddenLines()} more line{hiddenLines() === 1 ? '' : 's'}
+                </button>
+              </Show>
+            </div>
+            <pre>{visibleOutput() || 'No output reported by the harness.'}</pre>
+            <Show when={hiddenLines()}>
+              <small class="agent-tool-truncated">
+                Output trimmed for the conversation. Open the harness for the complete log.
+              </small>
+            </Show>
+            <Show when={value().truncated}>
+              <small>Output or command was truncated for display.</small>
+            </Show>
+          </div>
+        </details>
+      )}
+    </Show>
+  );
+}
+
 export function AgentConversation(props: { agent: AgentWorkspace; onNewChat: () => void }) {
   const a = props.agent;
   const earlierAttachments = createMemo(() =>
@@ -369,38 +456,29 @@ export function AgentConversation(props: { agent: AgentWorkspace; onNewChat: () 
                     'agent-message-harness': message.role === 'assistant',
                   }}
                 >
-                  <small>
-                    <Show
-                      when={message.role === 'assistant'}
-                      fallback={
-                        <Icon
-                          name={
-                            message.role === 'user'
-                              ? 'user'
-                              : message.role === 'tool'
-                                ? 'terminal'
-                                : 'info'
-                          }
-                          size={13}
+                  <Show when={message.role !== 'tool'}>
+                    <small>
+                      <Show
+                        when={message.role === 'assistant'}
+                        fallback={
+                          <Icon name={message.role === 'user' ? 'user' : 'info'} size={13} />
+                        }
+                      >
+                        <ProviderLogo
+                          provider={message.harness ?? a.state()?.harness ?? 'opencode'}
+                          size={17}
                         />
-                      }
-                    >
-                      <ProviderLogo
-                        provider={message.harness ?? a.state()?.harness ?? 'opencode'}
-                        size={17}
-                      />
-                    </Show>
-                    {message.role === 'user'
-                      ? 'You'
-                      : message.role === 'assistant'
-                        ? (message.harness ?? a.state()?.harness) === 'codex'
-                          ? 'Codex'
-                          : 'OpenCode'
-                        : message.role === 'tool'
-                          ? 'Tool activity'
+                      </Show>
+                      {message.role === 'user'
+                        ? 'You'
+                        : message.role === 'assistant'
+                          ? (message.harness ?? a.state()?.harness) === 'codex'
+                            ? 'Codex'
+                            : 'OpenCode'
                           : 'Request status'}
-                    {message.state ? ' · ' + message.state : ''}
-                  </small>
+                      {message.state ? ' · ' + message.state : ''}
+                    </small>
+                  </Show>
                   <Show when={message.role === 'user'}>
                     <For
                       each={a
@@ -414,43 +492,11 @@ export function AgentConversation(props: { agent: AgentWorkspace; onNewChat: () 
                       {(turn) => <AgentTurnAttachments agent={a} turn={turn} />}
                     </For>
                   </Show>
-                  <MessageBody text={message.text} />
-                  <Show when={message.execution}>
-                    {(execution) => (
-                      <details
-                        class="agent-execution"
-                        onToggle={(event) => {
-                          if (!event.currentTarget.open) return;
-                          const details = event.currentTarget;
-                          requestAnimationFrame(() => {
-                            const container = details.closest<HTMLElement>('.agent-messages');
-                            if (container)
-                              container.scrollTop += Math.max(
-                                0,
-                                details.getBoundingClientRect().bottom -
-                                  container.getBoundingClientRect().bottom +
-                                  8,
-                              );
-                          });
-                        }}
-                      >
-                        <summary>Native command details</summary>
-                        <small>
-                          Files read by this command may not be shown. Ask the agent to identify the
-                          inputs used.
-                        </small>
-                        <strong>Command</strong>
-                        <pre>{execution().command}</pre>
-                        <strong>
-                          Output{' '}
-                          {execution().exitCode !== null ? `· exit ${execution().exitCode}` : ''}
-                        </strong>
-                        <pre>{execution().output ?? 'No output reported by the harness.'}</pre>
-                        <Show when={execution().truncated}>
-                          <small>Output or command was truncated for display.</small>
-                        </Show>
-                      </details>
-                    )}
+                  <Show
+                    when={message.role === 'tool'}
+                    fallback={<MessageBody text={message.text} />}
+                  >
+                    <AgentToolActivity message={message} />
                   </Show>
                   <Show when={message.role === 'assistant' || message.role === 'user'}>
                     <IconButton
@@ -488,12 +534,25 @@ export function AgentConversation(props: { agent: AgentWorkspace; onNewChat: () 
             </p>
           </Show>
           <Show when={a.state()?.running}>
-            <p class="agent-activity" role="status">
+            <p
+              class="agent-activity"
+              classList={{
+                'is-working': !a.state()?.permissions.length && !a.state()?.questions.length,
+              }}
+              role="status"
+            >
               {a.state()?.permissions.length
                 ? 'Waiting for your permission'
                 : a.state()?.questions.length
                   ? 'Waiting for your answer'
-                  : 'Thinking…'}
+                  : 'Thinking'}
+              <Show when={!a.state()?.permissions.length && !a.state()?.questions.length}>
+                <span class="agent-activity-dots" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+              </Show>
             </p>
           </Show>
           <For each={a.state()?.permissions}>

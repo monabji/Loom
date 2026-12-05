@@ -44,6 +44,28 @@
   border-top: 1px solid var(--border-subtle);
   font-size: 13px;
 }
+.update-latest {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--accent-text) 38%, var(--border));
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--accent-text) 7%, var(--surface-raised));
+  color: var(--accent-text);
+}
+.update-latest > span {
+  display: grid;
+  gap: 2px;
+}
+.update-latest strong {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+.update-latest small {
+  color: var(--text-muted);
+  font-size: 11px;
+}
 .update-notes {
   max-height: 240px;
   margin: 0;

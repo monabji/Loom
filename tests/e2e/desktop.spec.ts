@@ -338,6 +338,27 @@ test('keyboard layout, saved preferences, focus modes, and reference screenshots
   await expect(page.getByRole('region', { name: 'Read-only LaTeX example' })).toBeVisible();
 });
 
+async function stubLatestRelease(
+  version = '0.2.1',
+  notes = 'Latest stable release.',
+): Promise<void> {
+  await desktop.evaluate(
+    (_electron, release) => {
+      (globalThis as { fetch: typeof fetch }).fetch = async () =>
+        new Response(
+          JSON.stringify({
+            tag_name: `v${release.version}`,
+            body: release.notes,
+            published_at: '2026-12-05T00:00:00Z',
+            html_url: `https://github.com/monabji/loom/releases/tag/v${release.version}`,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+    },
+    { version, notes },
+  );
+}
+
 async function openSyntheticProject(): Promise<string> {
   await dimensions(1440, 960);
   const folder = join(userData, 'synthetic-project');
@@ -672,6 +693,18 @@ test('native file picker cancellation and rejected destinations preserve the act
   await expect
     .poll(() => readFile(join(userData, 'outside.tex'), 'utf8').catch(() => null))
     .toBe(null);
+});
+
+test('update center reports the latest release and disables the check button', async () => {
+  await openSyntheticProject();
+  await stubLatestRelease();
+  await page.getByRole('button', { name: 'Check for updates', exact: true }).first().click();
+  const dialog = page.getByRole('dialog', { name: 'Updates', exact: true });
+  await expect(dialog).toContainText('You’re on the latest version');
+  const latest = dialog.getByRole('button', { name: 'Latest version installed', exact: true });
+  await expect(latest).toBeVisible();
+  await expect(latest).toBeDisabled();
+  await expect(dialog).toContainText('Latest stable release.');
 });
 
 test('real project editing, external reconciliation, restart, IndexedDB, tabs and small window', async () => {
@@ -1269,12 +1302,14 @@ test('version history and the update/about center work through the real IPC brid
   await expect(history.getByText('main.tex').first()).toBeVisible();
   await page.keyboard.press('Escape');
 
+  await stubLatestRelease();
   await page.keyboard.press('Control+K');
   await page.getByRole('combobox', { name: 'Search commands and files' }).fill('check for updates');
   await page.keyboard.press('Enter');
   const updates = page.getByRole('dialog', { name: 'Updates' });
   await expect(updates).toBeVisible();
-  await expect(updates).toContainText('In-app updates are available in the packaged AppImage.');
+  await expect(updates).toContainText('Development builds check GitHub Releases');
+  await expect(updates).toContainText('You’re on the latest version');
   await page.keyboard.press('Escape');
 
   await page.keyboard.press('Control+K');
@@ -1282,5 +1317,5 @@ test('version history and the update/about center work through the real IPC brid
   await page.keyboard.press('Enter');
   const about = page.getByRole('dialog', { name: 'About Loom' });
   await expect(about).toBeVisible();
-  await expect(about).toContainText('MIT');
+  await expect(about).toContainText('GPL-3.0-or-later');
 });

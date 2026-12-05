@@ -148,8 +148,6 @@ export class CodexAdapter implements HarnessAdapter {
     const found = await this.detect(executable);
     if (!found.installed || !found.executable)
       throw new Error('Install Codex and sign in with “codex login”, then connect again.');
-    if (!/^0\.159\./.test(found.version))
-      throw new Error(`Codex ${found.version} is incompatible. This Loom build supports 0.159.x.`);
     const adapter = new CodexAdapter(found.executable, directory, found.version, tool);
     try {
       await adapter.rpc('initialize', {

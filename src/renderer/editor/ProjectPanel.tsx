@@ -29,6 +29,7 @@ export function ProjectPanel(props: {
   workspace: ProjectWorkspace;
   chats?: JSX.Element;
   onNewChat?: () => void;
+  onUpload?: () => void;
   latex?: LatexWorkspace;
   onNavigate?: () => void;
   onSettings?: () => void;
@@ -327,8 +328,14 @@ export function ProjectPanel(props: {
             <Icon name="search" />
           </button>
           <IconButton
-            label="New file"
+            label="Upload files for the agent"
             icon="plus"
+            disabled={w.pending() || !props.onUpload}
+            onClick={() => props.onUpload?.()}
+          />
+          <IconButton
+            label="New file"
+            icon="filePlus"
             disabled={w.pending()}
             onClick={() => void createFile()}
           />
@@ -428,7 +435,7 @@ export function ProjectPanel(props: {
                 fallback={
                   <div class="sidebar-empty">
                     <p>No files yet</p>
-                    <span>Use + to create your first file.</span>
+                    <span>Use + to upload source files or the file icon to create one.</span>
                   </div>
                 }
               >

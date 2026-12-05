@@ -53,6 +53,8 @@ const paths = {
   close: ['m6 6 12 12', 'M18 6 6 18'],
   expand: ['M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5'],
   download: ['M12 3v12m-5-5 5 5 5-5', 'M4 16v5h16v-5'],
+  upload: ['M12 16V4', 'm7 9 5-5 5 5', 'M4 20h16'],
+  filePlus: ['M6 3h9l4 4v14H6z', 'M9 13h6', 'M12 10v6'],
   arrow: ['M12 20V4', 'm5 11 7-7 7 7'],
   chat: ['M21 11a9 9 0 0 1-9 9H4l-2 2v-10a9 9 0 1 1 19-1'],
   tools: ['M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z'],

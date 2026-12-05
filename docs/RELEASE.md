@@ -47,7 +47,9 @@ Do not publish a release asset by hand without `latest-linux.yml`. Without it, t
 ## Packaging checks
 
 - [ ] The AppImage and `release/linux-unpacked/loom` both launch without `--no-sandbox`.
-- [ ] `resources/notices/` contains the Loom license, the Manrope OFL notice and the provider mark notice.
+- [ ] `resources/notices/` contains the Loom GPL license (`Loom-LICENSE.txt`), the trademark policy (`Loom-Trademark.txt`), the Manrope OFL notice and the provider mark notice.
+- [ ] The published release corresponds to the tagged GPL-3.0-or-later source in this repository, so the source for the distributed build is available as the GPL requires.
+- [ ] The build is an official release build and may therefore use the Loom product name and branding under [TRADEMARK.md](../TRADEMARK.md).
 - [ ] The desktop entry runs `AppRun %U`.
 - [ ] `resources/app-update.yml` contains the correct owner, repository and provider.
 - [ ] A project can be created, edited, built, exported and reopened after a restart.
@@ -61,7 +63,8 @@ Code signing is not configured yet. Linux AppImage updates use the SHA-512 value
 - [ ] Remove or label the pilot limits on file count, index size and retained agent turns.
 - [ ] Document SQLite backup and repair for an unreadable history or metadata database.
 - [ ] Verify TeX setup on a machine with no LaTeX installed.
-- [ ] Verify OpenCode 1.19.x and 2.x reconnect paths.
+- [ ] Verify OpenCode 1.x and current 2.x reconnect paths, including future major releases.
+- [ ] Verify Codex protocol negotiation with current and future app-server releases.
 - [ ] Verify Codex approval paths are shown before accepting file changes.
 - [ ] Complete a screen-reader pass with Orca on Linux and NVDA on Windows.
 - [ ] Complete a 200% zoom pass at 1280 by 800 and 720 by 540.

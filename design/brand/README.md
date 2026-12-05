@@ -2,6 +2,8 @@
 
 Official identity selected by the author on 5 November 2026. The symbol is a clean manual vector reconstruction of [the supplied image](../references/loom-logo-reference.png), preserving its silhouette and rounded channels while removing raster noise and the cursor. It is an approximation from a raster reference, not an original vector recovered from the image.
 
+The Loom name, wordmark, logo and app icon in this directory are the project's marks. They are not licensed under the GPL; use in distributed builds is governed by [TRADEMARK.md](../../TRADEMARK.md). Distributed forks must replace this branding with their own.
+
 - `loom-mark.svg`: symbol, transparent background, `currentColor` (black by default).
 - `loom-mark-black.svg` / `loom-mark-white.svg`: fixed-color symbol variants.
 - `loom-logo.svg`: symbol and outlined Manrope SemiBold wordmark, `currentColor`.
