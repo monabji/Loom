@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { relativePath } from '../../contracts/project';
+import { isSensitivePath } from '../../domain/sensitive';
 import { ProjectService } from '../project/projects';
 import { BuildService } from '../latex/builds';
 import { projectStructure } from '../latex/language';
@@ -14,10 +15,12 @@ const rpc = z.object({
   method: z.string(),
   params: z.unknown().optional(),
 });
-const paperPath = relativePath.refine(
-  (path) => !path.split('/').some((part) => part === '.git' || part.startsWith('.loom-save-')),
-  'Project internals are not paper files.',
-);
+const paperPath = relativePath
+  .refine(
+    (path) => !path.split('/').some((part) => part === '.git' || part.startsWith('.loom-save-')),
+    'Project internals are not paper files.',
+  )
+  .refine((path) => !isSensitivePath(path), 'Sensitive files are not paper files.');
 const toolInput = z.discriminatedUnion('name', [
   z
     .object({
@@ -152,9 +155,10 @@ export class AgentTools {
               (file) =>
                 file.diskKind === 'text' && /\\documentclass(?:\s|\[|\{)/.test(file.text ?? ''),
             )
-            .map((file) => file.path),
+            .map((file) => file.path)
+            .filter((path) => !isSensitivePath(path)),
           files: context.snapshot.files
-            .filter((file) => !file.deleted)
+            .filter((file) => !file.deleted && !isSensitivePath(file.path))
             .map(({ path, diskKind, saved, conflict }) => ({ path, diskKind, saved, conflict })),
           ...(input.name === 'paper_delete_file'
             ? {
@@ -318,7 +322,9 @@ export class AgentTools {
       } catch (error) {
         const message =
           error instanceof z.ZodError
-            ? 'Invalid tool arguments. Use the tool’s published input schema and project-relative paper paths; shell commands and project internals are not accepted.'
+            ? error.issues.some((issue) => issue.message === 'Sensitive files are not paper files.')
+              ? 'Sensitive files are not paper files.'
+              : 'Invalid tool arguments. Use the tool’s published input schema and project-relative paper paths; shell commands and project internals are not accepted.'
             : error instanceof Error
               ? error.message.slice(0, 1000)
               : 'The paper tool could not complete. Check saved source and PDF diagnostics.';

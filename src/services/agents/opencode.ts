@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { randomBytes } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { runTool, spawnOwnedTool } from '../latex/tools';
+import { sensitiveAllowGlobs, sensitivePathGlobs } from '../../domain/sensitive';
 import type { AgentMessage, AgentModel, AgentSettings } from '../../contracts/agent';
 
 import { harnessExecutable } from './runtime';
@@ -365,14 +366,38 @@ export class OpenCodeAdapter implements HarnessAdapter {
           ? [{ action: '*', resource: '*', effect: 'allow' }]
           : [
               { action: '*', resource: '*', effect: 'ask' },
-              ...[
-                'read',
-                'glob',
-                'grep',
-                'list',
-                'question',
-                ...(settings.permissionMode === 'supervised' ? [] : ['edit', 'write']),
-              ].map((action) => ({ action, resource: '*', effect: 'allow' })),
+              ...['read', 'glob', 'list', 'question'].map((action) => ({
+                action,
+                resource: '*',
+                effect: 'allow',
+              })),
+              // Grep's resource is the search expression, not the searched path,
+              // so it bypasses the sensitive-path read denies. Require approval.
+              { action: 'grep', resource: '*', effect: 'ask' },
+              ...(settings.permissionMode === 'auto-accept-edits' ||
+              settings.permissionMode === 'auto'
+                ? ['edit', 'write'].map((action) => ({
+                    action,
+                    resource: '*',
+                    effect: 'allow',
+                  }))
+                : []),
+              // OpenCode V2 permits external paths by default; require approval instead.
+              { action: 'external_directory', resource: '*', effect: 'ask' },
+              ...sensitivePathGlobs.flatMap((resource) =>
+                ['read', 'edit', 'write'].map((action) => ({
+                  action,
+                  resource,
+                  effect: 'deny',
+                })),
+              ),
+              ...sensitiveAllowGlobs.flatMap((resource) =>
+                ['read', 'edit', 'write'].map((action) => ({
+                  action,
+                  resource,
+                  effect: 'allow',
+                })),
+              ),
             ];
       await this.request('PATCH', path, { permissions });
     }

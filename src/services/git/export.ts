@@ -1,6 +1,7 @@
 import { Zip, ZipDeflate } from 'fflate';
 import { dirname, join } from 'node:path/posix';
 import { relativePath } from '../../contracts/project';
+import { isSensitivePath } from '../../domain/sensitive';
 import type { SourceArchive, SourcePreflight } from '../../contracts/git';
 
 const expandedLimit = 128 * 1024 * 1024;
@@ -8,7 +9,7 @@ const compressedLimit = 64 * 1024 * 1024;
 const generated =
   /\.(?:aux|log|out|toc|lof|lot|fls|fdb_latexmk|synctex\.gz|blg|bcf|run\.xml|nav|snm|vrb)$/i;
 const excludedPattern =
-  /(^|\/)(?:\.git|\.loom|\.codex|\.opencode|userData|recovery|conversations|metadata\.sqlite|node_modules|\.cache|coverage|release|artifacts|out|dist|\.turbo|\.ssh|credentials|secrets)(\/|$)|(^|\/)(?:\.env(?:\..*)?|\.npmrc|\.netrc|id_rsa|id_ed25519)$/i;
+  /(^|\/)(?:\.git|\.loom|\.codex|\.opencode|userData|recovery|conversations|metadata\.sqlite|node_modules|\.cache|coverage|release|artifacts|out|dist|\.turbo|\.ssh|credentials|secrets)(\/|$)/i;
 const hasUnsafeName = (path: string) => !relativePath.safeParse(path).success;
 
 function selection(files: Map<string, Buffer>) {
@@ -23,6 +24,10 @@ function selection(files: Map<string, Buffer>) {
       );
     if (excludedPattern.test(path)) {
       excluded.push({ path, reason: 'Private state or generated folder' });
+      continue;
+    }
+    if (isSensitivePath(path)) {
+      excluded.push({ path, reason: 'Sensitive credential file' });
       continue;
     }
     if (generated.test(path)) {

@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { CodexAdapter } from '../src/services/agents/codex';
+import { CodexAdapter, codexTurnPolicy } from '../src/services/agents/codex';
 import { AgentRequestError } from '../src/services/agents/request-error';
+import { defaultAgentSettings } from '../src/contracts/agent';
 
 type Internals = {
   sessions: Map<string, unknown>;
@@ -190,6 +191,22 @@ describe('Codex adapter protocol boundaries', () => {
     child.emit('close');
     await closing;
     expect(settled).toBe(true);
+  });
+});
+
+it('keeps normal Codex turns offline and reserves network access for full access', () => {
+  expect(codexTurnPolicy(defaultAgentSettings())).toMatchObject({
+    sandboxPolicy: { type: 'workspaceWrite', networkAccess: false },
+  });
+  for (const permissionMode of ['auto-accept-edits', 'auto'] as const)
+    expect(codexTurnPolicy({ permissionMode, reasoning: '' })).toMatchObject({
+      sandboxPolicy: { type: 'workspaceWrite', networkAccess: false },
+    });
+  expect(codexTurnPolicy({ permissionMode: 'supervised', reasoning: '' })).toMatchObject({
+    sandboxPolicy: { type: 'readOnly' },
+  });
+  expect(codexTurnPolicy({ permissionMode: 'full-access', reasoning: '' })).toMatchObject({
+    sandboxPolicy: { type: 'dangerFullAccess' },
   });
 });
 

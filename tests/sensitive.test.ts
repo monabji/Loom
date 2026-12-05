@@ -1,0 +1,133 @@
+import { describe, expect, it } from 'vitest';
+import { isSensitivePath, sensitiveAllowGlobs, sensitivePathGlobs } from '../src/domain/sensitive';
+
+describe('sensitive path policy', () => {
+  it.each([
+    '.env',
+    '.env.local',
+    'config/.env.production',
+    'prod.env',
+    'config/prod.env',
+    '.envrc',
+    'foo.envrc',
+    'foo.npmrc',
+    '/home/researcher/paper/.env',
+    'C:\\Users\\researcher\\paper\\.env',
+    '.npmrc',
+    'nested/.netrc',
+    '.pypirc',
+    '.git-credentials',
+    'id_rsa',
+    'id_rsa.pub',
+    'keys/id_ed25519',
+    'id_ecdsa',
+    'backup/id_dsa',
+    'id_rsa.old',
+    '.ssh/config',
+    'home/.aws/credentials',
+    'machine/.azure/accessTokens.json',
+    '.gnupg/secring.gpg',
+    'credentials/token.txt',
+    'secrets/database.yaml',
+    'credentials.json',
+    'secrets.json',
+    'service-account.json',
+    'service-account-ci.json',
+    'my-service-account.json',
+    'service_account.json',
+    '.git/config',
+    '.opencode/agent.json',
+    '.codex/config.toml',
+    'Secrets/notes.tex',
+    'keys/server.pem',
+    'tls/server.key',
+    'certs/bundle.p12',
+    'certs/bundle.pfx',
+    'keystores/app.jks',
+    'keystores/app.keystore',
+    'vaults/passwords.kdbx',
+    '.ENV',
+    '.SSH/config',
+    'KEYS/SERVER.PEM',
+  ])('rejects credential path %s', (path) => {
+    expect(isSensitivePath(path)).toBe(true);
+  });
+
+  it.each([
+    'main.tex',
+    'sections/methods.tex',
+    'environment.tex',
+    'keynote.tex',
+    'credentials.tex',
+    'secrets.tex',
+    'mysecrets.tex',
+    'mycredentials.tex',
+    'service-account.tex',
+    'id_rsa_draft.tex',
+    'ssh/config',
+    '.env.example',
+    '.env.sample',
+    '.env.template',
+    'prod.env.example',
+    'config/.env.example',
+    'config/prod.env.example',
+    'environment/.env.example',
+    'figures/plot.png',
+    'refs.bib',
+    '.gitignore',
+    'paper.keynote.tex',
+  ])('allows ordinary path %s', (path) => {
+    expect(isSensitivePath(path)).toBe(false);
+  });
+
+  it('exports frozen OpenCode permission patterns with template overrides', () => {
+    expect(Object.isFrozen(sensitivePathGlobs)).toBe(true);
+    expect(Object.isFrozen(sensitiveAllowGlobs)).toBe(true);
+    for (const pattern of [
+      '*.env',
+      '*.env.*',
+      '*/.env',
+      '*.ENV',
+      '*.PEM',
+      '*.envrc',
+      '*.npmrc',
+      '*/.npmrc',
+      'id_rsa',
+      'id_rsa.*',
+      '*/id_rsa.*',
+      '.git',
+      '*/.git/*',
+      '.ssh',
+      '*/.ssh/*',
+      '.opencode',
+      '.codex',
+      'credentials',
+      '*/credentials/*',
+      'secrets',
+      '*/secrets/*',
+      '*/credentials.json',
+      '*/secrets.json',
+      '*.pem',
+      '*.key',
+      '*.p12',
+      '*.pfx',
+      '*service-account*.json',
+      '*service_account*.json',
+    ])
+      expect(sensitivePathGlobs).toContain(pattern);
+    for (const pattern of [
+      '*credentials*',
+      '*secrets*',
+      '*id_rsa*',
+      '*id_ed25519*',
+      '*.ssh',
+      '*.aws',
+      '*.azure',
+      '*.gnupg',
+    ])
+      expect(sensitivePathGlobs).not.toContain(pattern);
+    expect(sensitiveAllowGlobs).toEqual(
+      expect.arrayContaining(['*.env.example', '*.env.sample', '*.env.template', '*.ENV.EXAMPLE']),
+    );
+  });
+});

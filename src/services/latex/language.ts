@@ -11,6 +11,7 @@ import type {
 import type { BuildInput } from './builds';
 import { findLatexExecutable, latexEnvironment, spawnOwnedTool } from './tools';
 import { relativePath } from '../../contracts/project';
+import { isSensitivePath } from '../../domain/sensitive';
 const position = z.object({
   line: z.number().int().nonnegative(),
   character: z.number().int().nonnegative(),
@@ -425,7 +426,12 @@ export class TexlabClient {
 export function projectStructure(context: BuildInput): StructureItem[] {
   const result: StructureItem[] = [];
   for (const file of context.files) {
-    if (file.text === null || file.diskKind !== 'text' || !/\.(?:tex|bib|sty|cls)$/.test(file.path))
+    if (
+      file.text === null ||
+      file.diskKind !== 'text' ||
+      isSensitivePath(file.path) ||
+      !/\.(?:tex|bib|sty|cls)$/.test(file.path)
+    )
       continue;
     // Deliberately limited to literal constructs; TexLab owns language intelligence.
     const text = file.text.replace(/(?<!\\)%[^\n]*/g, (comment) => ' '.repeat(comment.length));
