@@ -14,6 +14,7 @@ import {
 import { ProjectService } from '../project/projects';
 import { detectTools, runTool, latexEnvironment, type Tool } from './tools';
 import { compilerDiagnostics, mappedPath } from './diagnostics';
+import { hasUnreviewedSource } from '../../domain/projectState';
 
 export type BuildInput = Awaited<ReturnType<ProjectService['buildContext']>>;
 export type StoredBuild = { record: BuildRecord; paths: string[]; directory: string };
@@ -191,7 +192,7 @@ export class BuildService {
     return this.projects.run(async () => {
       await this.projects.command({ type: 'refresh' });
       const input = this.projects.buildContext(projectId);
-      if (input.snapshot.files.some((f) => !f.deleted && (f.conflict || !f.saved)))
+      if (input.snapshot.files.some(hasUnreviewedSource))
         throw new Error('Resolve external conflicts and save all source before compiling.');
       await fs.mkdir(directory, { recursive: true, mode: 0o700 });
       let total = 0;

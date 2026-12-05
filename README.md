@@ -35,7 +35,7 @@ Loom is in early development. Its desktop build and packaging have been exercise
 - Node.js `^22.12.0`, `^24.0.0`, or `>=26.0.0`, with npm 11 or newer. The repository pins npm 11.19.0; CI uses Node.js 26.7.0 and npm 11.19.0.
 - Git for cloning and Loom's Git features.
 - A local LaTeX installation with `latexmk` and a supported engine (`pdflatex`, `xelatex`, or `lualatex`) to build PDFs. SyncTeX, BibTeX/Biber, and TexLab enable source navigation, bibliography, and language features respectively.
-- An optional OpenCode or Codex installation, authenticated separately and connected through **Agent connections**. Supported versions are OpenCode 1.19.x or 2.2.x from 2.2.1, and Codex 0.159.x.
+- An optional OpenCode or Codex installation, authenticated separately and connected through **Agent connections**. Supported versions are OpenCode 1.19.x or 2.2.x and newer 2.x releases, and Codex 0.159.x.
 
 ### Run from source
 
