@@ -51,9 +51,15 @@ async function dimensions(width: number, height: number) {
       w.setMaximumSize(0, 0);
       const [ow, oh] = w.getSize(),
         [cw, ch] = w.getContentSize();
-      w.setMinimumSize(size.width + ow - cw, size.height + oh - ch);
-      w.setMaximumSize(size.width + ow - cw, size.height + oh - ch);
+      const outerWidth = size.width + ow - cw,
+        outerHeight = size.height + oh - ch;
+      w.setMinimumSize(outerWidth, outerHeight);
+      w.setMaximumSize(outerWidth, outerHeight);
       w.setContentSize(size.width, size.height);
+      // Some headless X11 setups ignore setContentSize and only honor the
+      // outer frame size; applying the measured frame delta keeps the
+      // renderer viewport at the dimensions the tests assert.
+      w.setSize(outerWidth, outerHeight);
     },
     { width, height },
   );
