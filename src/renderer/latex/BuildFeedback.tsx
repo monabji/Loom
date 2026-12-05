@@ -7,6 +7,7 @@ export function BuildFeedback(props: {
   onAction: () => void;
   onDetails?: () => void;
   onDismiss?: () => void;
+  onAskAgent?: () => void;
 }) {
   return (
     <section class="pdf-feedback" aria-label="PDF guidance" role="status">
@@ -27,6 +28,11 @@ export function BuildFeedback(props: {
             }[props.issue.action]
           }
         </button>
+        <Show when={props.onAskAgent}>
+          <button class="secondary-button" disabled={props.busy} onClick={props.onAskAgent}>
+            Fix with agent
+          </button>
+        </Show>
         <Show when={props.onDetails}>
           <button class="text-button" onClick={props.onDetails}>
             View details

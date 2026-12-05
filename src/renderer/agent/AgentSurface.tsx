@@ -920,6 +920,24 @@ export function AgentComposer(props: {
   return (
     <>
       <div class="composer agent-composer">
+        <Show
+          when={
+            a.projects.project() &&
+            a.state()?.connection !== 'interrupted' &&
+            a.state()?.connection !== 'connected'
+          }
+        >
+          <div class="agent-connect-prompt" role="status">
+            <span>
+              {a.initializing()
+                ? 'Checking OpenCode and Codex…'
+                : 'Connect OpenCode or Codex to ask about your paper.'}
+            </span>
+            <button class="secondary-button" onClick={props.onConnect}>
+              Connect agent
+            </button>
+          </div>
+        </Show>
         <Show when={a.state()?.connection === 'interrupted'}>
           <div class="agent-connection-warning" role="alert">
             <span>Agent connection interrupted. Partial work is retained.</span>

@@ -1,5 +1,6 @@
-import { basename, relative, resolve, sep } from 'node:path';
+import { basename, join, relative, resolve, sep } from 'node:path';
 import { promises as fs } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import type { GitCommand, GitValue } from '../../contracts/git';
 import { findExecutable, runTool } from '../latex/tools';
 
@@ -394,6 +395,31 @@ export class GitService {
             if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
           }
         } else {
+          // Replacing a conflicted working copy discards manual edits. Keep a
+          // durable, inspectable copy inside the repository before checkout.
+          const gitDir = await runTool(executable, ['rev-parse', '--absolute-git-dir'], {
+            cwd: context.root,
+            timeoutMs: 10_000,
+          });
+          if (gitDir.code !== 0)
+            throw new Error('Could not locate the Git repository to save a recovery copy.');
+          const target = resolve(context.root, command.path);
+          let current: Buffer | undefined;
+          try {
+            current = await fs.readFile(target);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+          }
+          if (current) {
+            const recoveryDir = join(gitLine(gitDir.stdout), 'loom-recovery');
+            await fs.mkdir(recoveryDir, { recursive: true });
+            const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+            await fs.writeFile(
+              join(recoveryDir, `${stamp}-${randomUUID().slice(0, 8)}-${basename(command.path)}`),
+              current,
+              { flag: 'wx' },
+            );
+          }
           const selectedStage = command.choice === 'ours' ? '2' : '3';
           if (stages.has(selectedStage)) {
             const checkout = await runTool(

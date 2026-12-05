@@ -4,17 +4,35 @@ body:
   - type: textarea
     id: problem
     attributes:
-      label: What would you like to do?
-      description: Describe the task or problem you are trying to solve.
+      label: What are you trying to do?
+      description: Describe the research or writing task and where Loom gets in the way.
     validations:
       required: true
   - type: textarea
     id: idea
     attributes:
       label: What would help?
-      description: Share your idea, examples, or alternatives you have considered.
+      description: Share the behavior you want, examples from other tools and alternatives you considered.
   - type: textarea
     id: context
     attributes:
       label: Additional context
-      description: Please remove private paper content and credentials from screenshots or examples.
+      description: Remove private paper content and credentials from screenshots or examples.
+  - type: dropdown
+    id: contribute
+    attributes:
+      label: Would you like to work on this?
+      options:
+        - 'No, I am only suggesting the idea.'
+        - 'Yes, with guidance.'
+        - 'Yes, I can open a pull request.'
+      default: 0
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and the roadmap.
+          required: true
+        - label: This request is about Loom, not an upstream TeX, Git or agent tool.
+          required: true

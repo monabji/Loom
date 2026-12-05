@@ -251,14 +251,24 @@ export function ProjectManager(props: {
                 >
                   Open existing project
                 </button>
+                <button
+                  class="secondary-button"
+                  disabled={props.pending}
+                  onClick={() => props.onChoose('sample')}
+                >
+                  Try a sample paper
+                </button>
               </div>
-              <button
-                class="text-button"
-                disabled={props.pending}
-                onClick={() => props.onChoose('sample')}
-              >
-                Try a sample paper
-              </button>
+              <div class="first-run-checklist">
+                <strong>Before you begin</strong>
+                <ol>
+                  <li>Try the sample paper to see source, PDF and tabs working together.</li>
+                  <li>
+                    Create a PDF. If LaTeX is missing, Loom explains exactly which tool is needed.
+                  </li>
+                  <li>Connect OpenCode or Codex when you want an agent in the paper.</li>
+                </ol>
+              </div>
             </EmptyState>
           </Show>
           <Show when={!loading() && entries().length && !filtered().length}>

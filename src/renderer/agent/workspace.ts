@@ -50,6 +50,7 @@ export function createAgentWorkspace(
     accepted = 0,
     cancelAfterSend = false,
     imageSequence = 0,
+    draftTimer: ReturnType<typeof setTimeout> | undefined,
     uncertainAdmissionError = '';
   const imageThumbnailCache = new Map<string, string | null>(),
     imageThumbnailRequests = new Map<string, Promise<string | null>>();
@@ -80,13 +81,19 @@ export function createAgentWorkspace(
   const key = () => `loom:agent-draft:${projects.project()?.id ?? 'none'}`;
   function setDraft(text: string) {
     setDraftValue(text);
-    try {
-      window.localStorage.setItem(key(), text);
-    } catch {
-      setError(
-        'The request draft could not be stored locally. Keep this window open until you send or copy it.',
-      );
-    }
+    // localStorage is synchronous and disk-backed. Debounce it off the
+    // composer's per-keystroke path; the in-memory draft is always current.
+    clearTimeout(draftTimer);
+    const storageKey = key();
+    draftTimer = setTimeout(() => {
+      try {
+        window.localStorage.setItem(storageKey, text);
+      } catch {
+        setError(
+          'The request draft could not be stored locally. Keep this window open until you send or copy it.',
+        );
+      }
+    }, 400);
   }
   async function setModelKey(value: string) {
     setModelKeyValue(value);
@@ -142,11 +149,13 @@ export function createAgentWorkspace(
       setState((previous) => {
         const value = result.value;
         if (!previous) return value;
-        const stable = <T extends { id: string }>(old: T[], next: T[]) =>
-          next.map((item) => {
-            const existing = old.find((v) => v.id === item.id);
+        const stable = <T extends { id: string }>(old: T[], next: T[]) => {
+          const byId = new Map(old.map((item) => [item.id, item]));
+          return next.map((item) => {
+            const existing = byId.get(item.id);
             return existing && JSON.stringify(existing) === JSON.stringify(item) ? existing : item;
           });
+        };
         return {
           ...value,
           models: stable(previous.models, value.models),
@@ -409,7 +418,7 @@ export function createAgentWorkspace(
         setError('');
         if (result.value.imported)
           report(
-            `${result.value.imported} image${result.value.imported === 1 ? '' : 's'} copied into this paper.`,
+            `${result.value.imported} file${result.value.imported === 1 ? '' : 's'} copied into this paper.`,
           );
       }
     } finally {
@@ -645,8 +654,13 @@ export function createAgentWorkspace(
     }
   }
   onMount(() => {
+    let ticks = 0;
     const timer = setInterval(() => {
-      if (state()?.connection === 'connected' || state()?.running) void refresh();
+      ticks++;
+      // Run status needs a fast loop. An idle connected session only needs a
+      // slow liveness check; actions already return a fresh snapshot.
+      if (state()?.running) void refresh();
+      else if (state()?.connection === 'connected' && ticks % 14 === 0) void refresh();
     }, 750);
     const unsub = window.loom?.onServiceEvent((event) => {
       if (event.status.state === 'ready') void refresh();
@@ -675,6 +689,7 @@ export function createAgentWorkspace(
   });
   onCleanup(() => {
     disposed = true;
+    clearTimeout(draftTimer);
     ++generation;
   });
   return {

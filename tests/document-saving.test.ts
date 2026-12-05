@@ -13,6 +13,7 @@ vi.mock('y-indexeddb', () => ({
   IndexeddbPersistence: class {
     whenSynced = Promise.resolve();
     destroy = async () => {};
+    clearData = async () => {};
   },
 }));
 let cleanup: (() => void) | undefined;
@@ -107,6 +108,64 @@ it.each(['none', 'overlap', 'compatible'])(
     }
   },
 );
+
+it('makes “use disk version” authoritative for the live document and recovery store', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'loom-resolve-'));
+  const root = join(directory, 'paper');
+  await mkdir(root);
+  await writeFile(join(root, 'main.tex'), 'Original sentence.');
+  const store = new MetadataStore(join(directory, 'data'));
+  const service = new ProjectService(store);
+  const opened = await service.open(root);
+  const bridge = async (command: ProjectCommand): Promise<ProjectResult> => ({
+    ok: true,
+    value: await service.run(() => service.command(command)),
+  });
+  vi.stubGlobal('window', {
+    loom: {
+      project: bridge,
+      chooseProject: async () => ({ ok: true, value: opened }),
+      onServiceEvent: () => () => {},
+      onProjectChanged: () => () => {},
+      onCloseRequest: () => () => {},
+    },
+  });
+  const workspace = createRoot((dispose) => {
+    cleanup = dispose;
+    return createProjectWorkspace(() => {});
+  });
+  try {
+    await workspace.choose('open');
+    const id = opened.files[0].id;
+    await vi.waitFor(() => expect(workspace.live(id)?.initialized).toBe(true));
+    const text = workspace.live(id)!.doc.getText('source');
+    text.delete(0, text.length);
+    text.insert(0, 'Local sentence.');
+    await writeFile(join(root, 'main.tex'), 'External sentence.');
+    await workspace.command({ type: 'refresh' });
+    const conflict = workspace.file()!;
+    expect(conflict.conflict).toBe(true);
+    const resolved = await workspace.command({
+      type: 'resolve',
+      fileId: id,
+      choice: 'disk',
+      disk: conflict.disk,
+      diskRevision: conflict.diskRevision,
+    });
+    expect(resolved?.ok).toBe(true);
+    await workspace.reload(id);
+    await workspace.flush(id);
+    expect(workspace.file()?.conflict).toBe(false);
+    expect(workspace.live(id)?.dirty).toBe(false);
+    expect(workspace.live(id)!.doc.getText('source').toString()).toBe('External sentence.');
+    expect(await readFile(join(root, 'main.tex'), 'utf8')).toBe('External sentence.');
+  } finally {
+    cleanup?.();
+    cleanup = undefined;
+    store.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
 
 it('does not dispatch a canceled research query after a queued document operation', async () => {
   let release!: () => void, entered!: () => void;

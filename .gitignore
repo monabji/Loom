@@ -34,3 +34,9 @@ artifacts/
 
 # Local design references can contain personal information.
 design/references/prism-*.png
+
+# Local launch renders, agent output and scratch skills.
+brag-output-*/
+design/launch-film/
+design/launch-film-v2/
+skills/

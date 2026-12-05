@@ -2,7 +2,6 @@ import { LoomLogo } from '../ui/LoomLogo';
 import { ProjectManager } from '../projects/ProjectManager';
 import '../projects/projects.css';
 import { AppearanceDialog, createAppearance } from '../appearance/Appearance';
-import { References } from '../references/References';
 import {
   AgentChanges,
   AgentDiff,
@@ -20,13 +19,11 @@ import {
   AgentImagePreview,
 } from '../agent/AgentSurface';
 import { createLatexWorkspace } from '../latex/workspace';
-import { BuildDialog } from '../latex/BuildDialog';
 import { BuildFeedback } from '../latex/BuildFeedback';
 import { pdfIssue, pdfStatus } from '../latex/presentation';
 import type { ProjectChoice } from '../../contracts/project';
-import { PdfViewer } from '../latex/PdfViewer';
 import { createProjectWorkspace } from '../editor/documents';
-import { SourceEditor } from '../editor/SourceEditor';
+import { SourceEditor, type DocumentStats } from '../editor/SourceEditor';
 import { ProjectPanel } from '../editor/ProjectPanel';
 import {
   untrack,
@@ -34,6 +31,7 @@ import {
   createMemo,
   createSignal,
   For,
+  lazy,
   onCleanup,
   onMount,
   Show,
@@ -41,12 +39,16 @@ import {
 import type { LoomDesktop, ServiceStatus } from '../../contracts/desktop';
 import { Icon } from '../ui/Icon';
 import { ActionMenu } from '../ui/ActionMenu';
+import { CommandPalette, type PaletteCommand, type PaletteFile } from '../ui/CommandPalette';
 import { EmptyState, IconButton, Modal } from '../ui/primitives';
 import { defaultLayout, loadLayout, saveLayout, type Layout } from './layout';
 import { exampleSource, tokenize } from './example';
 import { imageMime } from '../../domain/images';
-import { GitWorkspace } from '../git/GitWorkspace';
 import type { GitStatus } from '../../contracts/git';
+import { APP_VERSION } from '../../version';
+import { UpdatesPanel, AboutPanel } from '../updates/UpdateCenter';
+import { createUpdateWorkspace } from '../updates/workspace';
+import { HistoryDialog } from '../history/HistoryDialog';
 
 declare global {
   interface Window {
@@ -54,21 +56,49 @@ declare global {
   }
 }
 type Dialog =
-  'files' | 'projects' | 'tools' | 'settings' | 'availability' | 'service' | 'build' | null;
+  | 'files'
+  | 'projects'
+  | 'tools'
+  | 'settings'
+  | 'shortcuts'
+  | 'updates'
+  | 'about'
+  | 'availability'
+  | 'service'
+  | 'build'
+  | null;
+const isMac = typeof navigator !== 'undefined' && navigator.userAgent.includes('Mac');
+const modKey = isMac ? '⌘' : 'Ctrl';
+// PDF.js and its worker are the largest dependency in the app. Load them only
+// when a compiled page is actually shown, keeping first paint fast.
+const PdfViewer = lazy(() =>
+  import('../latex/PdfViewer').then((module) => ({ default: module.PdfViewer })),
+);
+const BuildDialog = lazy(() =>
+  import('../latex/BuildDialog').then((module) => ({ default: module.BuildDialog })),
+);
+const References = lazy(() =>
+  import('../references/References').then((module) => ({ default: module.References })),
+);
+const GitWorkspace = lazy(() =>
+  import('../git/GitWorkspace').then((module) => ({ default: module.GitWorkspace })),
+);
 export function Workspace() {
   const layoutStorage = {
     getItem: (key: string) => window.localStorage.getItem(key),
     setItem: (key: string, value: string) => window.localStorage.setItem(key, value),
   };
   const appearance = createAppearance();
+  const updates = createUpdateWorkspace();
   const [appearanceOpen, setAppearanceOpen] = createSignal(false);
+  const [historyOpen, setHistoryOpen] = createSignal(false);
   const initial = loadLayout(layoutStorage);
   const [layout, setLayout] = createSignal(initial.layout);
   const [notice, setNotice] = createSignal(initial.warning ?? '');
   const [noticePaused, setNoticePaused] = createSignal(false);
   createEffect(() => {
     if (!notice() || noticePaused()) return;
-    const timer = setTimeout(() => setNotice(''), 5000);
+    const timer = setTimeout(() => setNotice(''), 8000);
     onCleanup(() => clearTimeout(timer));
   });
   const [libraryOpen, setLibraryOpen] = createSignal(true);
@@ -181,6 +211,15 @@ export function Workspace() {
     const id = projects.project()?.id;
     if (id !== gitProjectId) setGitStatus(null);
     gitProjectId = id;
+    if (!id || example() || !window.loom) return;
+    let current = true;
+    void window.loom.git({ type: 'status', projectId: id }).then((result) => {
+      if (!current || projects.project()?.id !== id) return;
+      setGitStatus(result.ok && result.value.kind === 'status' ? result.value : null);
+    });
+    onCleanup(() => {
+      current = false;
+    });
   });
   const [connectionsOpen, setConnectionsOpen] = createSignal(false);
   const [newChatProject, setNewChatProject] = createSignal<string | null>(null);
@@ -209,6 +248,18 @@ export function Workspace() {
     setReviewSelection(null);
     setUndoChanges(null);
   });
+  const resolveFile = async (choice: 'local' | 'disk') => {
+    const file = projects.file();
+    if (!file) return;
+    const result = await projects.command({
+      type: 'resolve',
+      fileId: file.id,
+      choice,
+      disk: file.disk,
+      diskRevision: file.diskRevision,
+    });
+    if (result?.ok) await projects.reload(file.id);
+  };
   const closeReview = () => {
     if (chatBeforeReview() !== null) setChatHeight(chatBeforeReview()!);
     setChatBeforeReview(null);
@@ -252,6 +303,13 @@ export function Workspace() {
   const [example, setExample] = createSignal(false);
   const [sampleHint, setSampleHint] = createSignal(false);
   const [dialog, setDialog] = createSignal<Dialog>(null);
+  const [paletteOpen, setPaletteOpen] = createSignal(false);
+  const [paletteMode, setPaletteMode] = createSignal<'all' | 'files'>('all');
+  const [docStats, setDocStats] = createSignal<DocumentStats | null>(null);
+  createEffect(() => {
+    projects.active();
+    setDocStats(null);
+  });
   function prepareScientificRequest(instruction: string, notice: string) {
     const draft = [agent.draft(), instruction].filter(Boolean).join('\n\n');
     if (draft.length > 50000) {
@@ -286,7 +344,7 @@ export function Workspace() {
   const [service, setService] = createSignal<ServiceStatus>({
     state: 'starting',
     pid: null,
-    version: '0.1.0',
+    version: APP_VERSION,
   });
   const [serviceError, setServiceError] = createSignal('');
   const [busy, setBusy] = createSignal(false);
@@ -477,13 +535,280 @@ export function Workspace() {
       }}
     />
   );
+  const fileCounts = createMemo(() => {
+    const counts = new Map<string, number>();
+    for (const file of projects.project()?.files ?? []) {
+      if (file.deleted) continue;
+      const name = file.path.split('/').pop() ?? file.path;
+      counts.set(name, (counts.get(name) ?? 0) + 1);
+    }
+    return counts;
+  });
+  const fileLabel = (path: string) => {
+    const name = path.split('/').pop() ?? path;
+    return (fileCounts().get(name) ?? 0) > 1 ? path : name;
+  };
+  const openTabs = createMemo(() =>
+    projects.tabs().flatMap((id) => {
+      const file = projects.project()?.files.find((entry) => entry.id === id && !entry.deleted);
+      return file ? [{ id: file.id, path: file.path, label: fileLabel(file.path) }] : [];
+    }),
+  );
+  const paletteFiles = createMemo<PaletteFile[]>(() =>
+    (projects.project()?.files ?? [])
+      .filter((file) => !file.deleted)
+      .map((file) => ({ id: file.id, path: file.path, label: fileLabel(file.path) })),
+  );
+  const runEditorCommand = (name: string) => {
+    requestAnimationFrame(() =>
+      document.querySelector('.cm-editor')?.dispatchEvent(new CustomEvent(name)),
+    );
+  };
+  const createCheckpoint = async () => {
+    const projectId = projects.project()?.id;
+    if (!projectId || !window.loom) return;
+    const result = await window.loom.history({ type: 'create', projectId });
+    if (!result) return;
+    if (!result.ok) {
+      setNotice(result.error.message);
+      return;
+    }
+    if (result.value.kind === 'created')
+      setNotice(
+        result.value.checkpoint ? 'Checkpoint created.' : 'No changes since the latest checkpoint.',
+      );
+  };
+  const beforeInstall = async () => {
+    if (latex.running() || latex.state()?.queued) {
+      updates.setError('Wait for the current PDF build to finish.');
+      return false;
+    }
+    if (agent.state()?.running || agent.busy()) {
+      updates.setError('Stop the active agent request before installing an update.');
+      return false;
+    }
+    if (!(await projects.flushPending())) {
+      updates.setError('Save all writing before installing an update.');
+      return false;
+    }
+    return true;
+  };
+  const paletteCommands = createMemo<PaletteCommand[]>(() => {
+    const project = projects.project();
+    const hasProject = !!project && !example();
+    const file = projects.file();
+    return [
+      {
+        id: 'save',
+        label: 'Save current file',
+        group: 'File',
+        icon: 'save',
+        shortcut: `${modKey} S`,
+        disabled: !file,
+        run: () => void projects.flush(),
+      },
+      {
+        id: 'new-file',
+        label: 'New file in project',
+        group: 'File',
+        icon: 'plus',
+        disabled: !hasProject,
+        run: () => void projects.newFile(),
+      },
+      {
+        id: 'find',
+        label: 'Find or replace in file',
+        group: 'Edit',
+        icon: 'search',
+        shortcut: `${modKey} F`,
+        disabled: !file,
+        run: () => runEditorCommand('loom:find'),
+      },
+      {
+        id: 'build',
+        label: latex.running() ? 'Stop the current build' : 'Build or update PDF',
+        group: 'PDF',
+        icon: latex.running() ? 'stop' : 'build',
+        shortcut: latex.running() ? undefined : `${modKey} B`,
+        disabled: !hasProject,
+        run: () => (latex.running() ? void latex.cancel() : void createPdf()),
+      },
+      {
+        id: 'export-pdf',
+        label: 'Export PDF',
+        group: 'PDF',
+        icon: 'download',
+        disabled: !latex.state()?.successful,
+        run: () => void latex.exportPdf(),
+      },
+      {
+        id: 'references',
+        label: 'Search references and citations',
+        group: 'Research',
+        icon: 'bookOpen',
+        disabled: !hasProject,
+        run: () => {
+          setReferencesOpen(true);
+        },
+      },
+      {
+        id: 'git',
+        label: 'Review Git changes',
+        group: 'Git',
+        icon: 'gitBranch',
+        shortcut: `${modKey} Shift G`,
+        disabled: !hasProject,
+        run: () => {
+          setGitOpen(true);
+        },
+      },
+      {
+        id: 'new-chat',
+        label: 'New agent conversation',
+        group: 'Agent',
+        icon: 'chat',
+        shortcut: `${modKey} Shift N`,
+        disabled: !hasProject,
+        run: newChat,
+      },
+      {
+        id: 'connections',
+        label: 'Manage agent connections',
+        group: 'Agent',
+        icon: 'plug',
+        run: agentConnect,
+      },
+      {
+        id: 'toggle-sidebar',
+        label: layout().sidebarOpen ? 'Hide sidebar' : 'Show sidebar',
+        group: 'View',
+        icon: 'panel',
+        shortcut: `${modKey} B`,
+        run: () => update({ sidebarOpen: !layout().sidebarOpen }),
+      },
+      {
+        id: 'toggle-preview',
+        label: pdfVisible() ? 'Hide PDF preview' : 'Show PDF preview',
+        group: 'View',
+        icon: 'preview',
+        run: togglePreview,
+      },
+      {
+        id: 'focus-source',
+        label: 'Focus source',
+        group: 'View',
+        icon: 'fileCode',
+        shortcut: `${modKey} Alt 1`,
+        run: () => focusMode('source'),
+      },
+      {
+        id: 'focus-pdf',
+        label: 'Focus PDF',
+        group: 'View',
+        icon: 'fileText',
+        shortcut: `${modKey} Alt 2`,
+        run: () => focusMode('pdf'),
+      },
+      {
+        id: 'focus-split',
+        label: 'Show split view',
+        group: 'View',
+        icon: 'tools',
+        shortcut: `${modKey} Alt 3`,
+        disabled: narrow(),
+        run: () => focusMode('split'),
+      },
+      {
+        id: 'close-tab',
+        label: 'Close current tab',
+        group: 'File',
+        icon: 'close',
+        shortcut: `${modKey} W`,
+        disabled: !file,
+        run: () => void projects.closeTab(projects.active()),
+      },
+      {
+        id: 'history',
+        label: 'Version history',
+        group: 'File',
+        icon: 'history',
+        disabled: !hasProject,
+        run: () => {
+          setHistoryOpen(true);
+        },
+      },
+      {
+        id: 'checkpoint',
+        label: 'Create version checkpoint',
+        group: 'File',
+        icon: 'history',
+        disabled: !hasProject,
+        run: () => void createCheckpoint(),
+      },
+      {
+        id: 'appearance',
+        label: 'Appearance and themes',
+        group: 'Settings',
+        icon: 'appearance',
+        run: () => {
+          setAppearanceOpen(true);
+        },
+      },
+      {
+        id: 'settings',
+        label: 'Workspace settings',
+        group: 'Settings',
+        icon: 'settings',
+        run: () => {
+          setDialog('settings');
+        },
+      },
+      {
+        id: 'updates',
+        label: 'Check for updates',
+        group: 'Settings',
+        icon: 'update',
+        run: () => {
+          setDialog('updates');
+        },
+      },
+      {
+        id: 'about',
+        label: 'About Loom',
+        group: 'Help',
+        icon: 'info',
+        run: () => {
+          setDialog('about');
+        },
+      },
+      {
+        id: 'shortcuts',
+        label: 'Keyboard shortcuts',
+        group: 'Help',
+        icon: 'info',
+        shortcut: '?',
+        run: () => {
+          setDialog('shortcuts');
+        },
+      },
+      {
+        id: 'library',
+        label: 'Open project library',
+        group: 'File',
+        icon: 'folder',
+        shortcut: `${modKey} O`,
+        run: () => void showLibrary(),
+      },
+    ];
+  });
+
   const checkService = async (restart = false) => {
     if (busy()) return;
     setBusy(true);
     setServiceError('');
     try {
       if (!window.loom) {
-        setService({ state: 'unavailable', pid: null, version: '0.1.0' });
+        setService({ state: 'unavailable', pid: null, version: APP_VERSION });
         setServiceError(
           'Desktop service is unavailable in the browser preview. Open the Electron app with npm run dev.',
         );
@@ -492,11 +817,11 @@ export function Workspace() {
       const result = await (restart ? window.loom.restartService() : window.loom.getStatus());
       if (result.ok) setService(result.value);
       else {
-        setService({ state: 'unavailable', pid: null, version: '0.1.0' });
+        setService({ state: 'unavailable', pid: null, version: APP_VERSION });
         setServiceError(result.error.message);
       }
     } catch {
-      setService({ state: 'unavailable', pid: null, version: '0.1.0' });
+      setService({ state: 'unavailable', pid: null, version: APP_VERSION });
       setServiceError('Could not reach the desktop service. Retry the connection.');
     } finally {
       setBusy(false);
@@ -530,14 +855,84 @@ export function Workspace() {
       setServiceError(event.error?.message ?? '');
     });
     const handleResize = () => setNarrow(window.innerWidth < 1100);
+    const cycleTabs = (delta: number) => {
+      const list = openTabs();
+      if (list.length < 2) return;
+      const index = list.findIndex((tab) => tab.id === projects.active());
+      const next = list[(index + delta + list.length) % list.length];
+      if (next) void projects.select(next.id);
+    };
     const shortcuts = (e: KeyboardEvent) => {
-      if (e.isComposing || dialog() || libraryOpen()) return;
-      if ((e.ctrlKey || e.metaKey) && e.altKey) {
-        if (['1', '2', '3', 'b'].includes(e.key.toLowerCase())) e.preventDefault();
+      if (e.isComposing) return;
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      const target = e.target instanceof HTMLElement ? e.target : null;
+      const typing = !!target?.closest(
+        'input, textarea, select, [contenteditable="true"], .cm-editor',
+      );
+      if (!dialog() && !libraryOpen() && !paletteOpen()) {
+        if (mod && !e.altKey && key === 'k') {
+          e.preventDefault();
+          setPaletteMode('all');
+          setPaletteOpen(true);
+          return;
+        }
+        if (mod && !e.altKey && key === 'p') {
+          e.preventDefault();
+          setPaletteMode(e.shiftKey ? 'all' : 'files');
+          setPaletteOpen(true);
+          return;
+        }
+        if (mod && !e.altKey && !e.shiftKey && key === 's') {
+          e.preventDefault();
+          void projects.flush();
+          return;
+        }
+        if (mod && !e.altKey && !e.shiftKey && key === 'w') {
+          if (projects.active()) {
+            e.preventDefault();
+            void projects.closeTab(projects.active());
+          }
+          return;
+        }
+        if (mod && !e.altKey && !e.shiftKey && key === 'o') {
+          e.preventDefault();
+          void showLibrary();
+          return;
+        }
+        if (mod && !e.altKey && !e.shiftKey && key === 'b') {
+          e.preventDefault();
+          update({ sidebarOpen: !layout().sidebarOpen });
+          return;
+        }
+        if (mod && e.shiftKey && !e.altKey && key === 'g') {
+          e.preventDefault();
+          setGitOpen(true);
+          return;
+        }
+        if (mod && e.shiftKey && !e.altKey && key === 'n') {
+          e.preventDefault();
+          newChat();
+          return;
+        }
+        if (mod && e.key === 'Tab') {
+          e.preventDefault();
+          cycleTabs(e.shiftKey ? -1 : 1);
+          return;
+        }
+        if (e.key === '?' && !mod && !e.altKey && !typing) {
+          e.preventDefault();
+          setDialog('shortcuts');
+          return;
+        }
+      }
+      if (dialog() || libraryOpen() || paletteOpen()) return;
+      if (mod && e.altKey) {
+        if (['1', '2', '3', 'b'].includes(key)) e.preventDefault();
         if (e.key === '1') focusMode('source');
         if (e.key === '2') focusMode('pdf');
         if (e.key === '3') focusMode('split');
-        if (e.key.toLowerCase() === 'b') update({ sidebarOpen: !layout().sidebarOpen });
+        if (key === 'b') update({ sidebarOpen: !layout().sidebarOpen });
       }
       if (e.key === 'F6') {
         e.preventDefault();
@@ -615,6 +1010,25 @@ export function Workspace() {
             Split
           </button>
         </nav>
+        <Show when={narrow() && projects.project()}>
+          <IconButton label="Project files" icon="folder" onClick={() => setDialog('files')} />
+          <IconButton
+            label="Agent conversations"
+            icon="chat"
+            onClick={() => {
+              update({ tab: 'chats' });
+              setDialog('files');
+            }}
+          />
+        </Show>
+        <IconButton
+          label="Command palette"
+          icon="search"
+          onClick={() => {
+            setPaletteMode('all');
+            setPaletteOpen(true);
+          }}
+        />
         <IconButton
           label="Workspace settings"
           icon="settings"
@@ -842,11 +1256,11 @@ export function Workspace() {
             <div class="source-toolbar">
               <Show when={!sidebarVisible()}>
                 <IconButton
-                  label="Restore sidebar"
+                  label={narrow() ? 'Open project files' : 'Restore sidebar'}
                   icon="panel"
                   onClick={() => {
-                    update({ sidebarOpen: true, mode: 'split' });
-                    if (narrow()) setDialog('settings');
+                    if (narrow()) setDialog('files');
+                    else update({ sidebarOpen: true, mode: 'split' });
                   }}
                 />
               </Show>
@@ -860,30 +1274,58 @@ export function Workspace() {
                 }
               >
                 <div class="document-tabs" role="group" aria-label="Open files">
-                  <For
-                    each={projects
-                      .tabs()
-                      .filter((id) =>
-                        projects.project()?.files.some((file) => file.id === id && !file.deleted),
-                      )}
-                  >
-                    {(id) => {
-                      const file = () => projects.project()?.files.find((file) => file.id === id);
-                      return (
+                  <For each={openTabs()}>
+                    {(tab) => (
+                      <div
+                        class="document-tab-shell"
+                        classList={{ active: projects.active() === tab.id }}
+                      >
                         <button
                           class="document-tab"
-                          classList={{ 'source-tab': projects.active() === id }}
-                          aria-label={file()?.path}
-                          title={file()?.path}
-                          aria-pressed={projects.active() === id}
-                          onClick={() => void projects.select(id)}
+                          classList={{ 'source-tab': projects.active() === tab.id }}
+                          aria-label={tab.path}
+                          title={tab.path}
+                          aria-pressed={projects.active() === tab.id}
+                          onClick={() => void projects.select(tab.id)}
+                          onAuxClick={(event) => {
+                            if (event.button === 1) {
+                              event.preventDefault();
+                              void projects.closeTab(tab.id);
+                            }
+                          }}
                         >
                           <Icon name="file" size={15} />
-                          <span>{file()?.path.split('/').pop()}</span>
+                          <span>{tab.label}</span>
+                          <Show when={projects.isDirty(tab.id)}>
+                            <span
+                              class="tab-dirty"
+                              title="Unsaved changes"
+                              aria-label="Unsaved changes"
+                            />
+                          </Show>
                         </button>
-                      );
-                    }}
+                        <button
+                          class="tab-close"
+                          aria-label={`Close ${tab.path}`}
+                          title="Close tab"
+                          onClick={() => void projects.closeTab(tab.id)}
+                        >
+                          <Icon name="close" size={12} />
+                        </button>
+                      </div>
+                    )}
                   </For>
+                  <Show when={openTabs().length > 3}>
+                    <ActionMenu
+                      label="All open files"
+                      icon="list"
+                      actions={openTabs().map((tab) => ({
+                        label: tab.label,
+                        icon: 'file',
+                        run: () => void projects.select(tab.id),
+                      }))}
+                    />
+                  </Show>
                 </div>
                 <div class="editor-actions">
                   <IconButton label="Save" icon="save" onClick={() => void projects.flush()} />
@@ -895,6 +1337,11 @@ export function Workspace() {
                         .querySelector('.cm-editor')
                         ?.dispatchEvent(new CustomEvent('loom:find'))
                     }
+                  />
+                  <IconButton
+                    label="Version history"
+                    icon="history"
+                    onClick={() => setHistoryOpen(true)}
                   />
                   <IconButton label="Project" icon="folder" onClick={() => setDialog('files')} />
                 </div>
@@ -959,7 +1406,7 @@ export function Workspace() {
                 <button onClick={() => void projects.flush()}>Retry save</button>
               </div>
             </Show>
-            <Show when={projects.file()?.conflict}>
+            <Show when={projects.file()?.conflict && projects.file()?.text !== null}>
               <section class="conflict-panel" aria-label="File conflict">
                 <h3>External changes need review</h3>
                 <p>Your text and the disk version are preserved. Choose which version to keep.</p>
@@ -970,32 +1417,15 @@ export function Workspace() {
                   <h4>Current disk</h4>
                   <pre>{projects.file()?.disk ?? '(deleted or binary)'}</pre>
                 </details>
-                <button
-                  onClick={() =>
-                    void projects.command({
-                      type: 'resolve',
-                      fileId: projects.active(),
-                      choice: 'local',
-                      disk: projects.file()!.disk,
-                      diskRevision: projects.file()!.diskRevision,
-                    })
-                  }
-                >
-                  Keep local text
-                </button>
-                <button
-                  onClick={() =>
-                    void projects.command({
-                      type: 'resolve',
-                      fileId: projects.active(),
-                      choice: 'disk',
-                      disk: projects.file()!.disk,
-                      diskRevision: projects.file()!.diskRevision,
-                    })
-                  }
-                >
-                  Use disk version
-                </button>
+                <button onClick={() => void resolveFile('local')}>Keep local text</button>
+                <button onClick={() => void resolveFile('disk')}>Use disk version</button>
+              </section>
+            </Show>
+            <Show when={projects.file()?.conflict && projects.file()?.text === null}>
+              <section class="conflict-panel" aria-label="Asset conflict">
+                <h3>This asset changed on disk</h3>
+                <p>Loom cannot merge binary assets. Use the copy currently on disk to continue.</p>
+                <button onClick={() => void resolveFile('disk')}>Reload asset</button>
               </section>
             </Show>
             <Show when={latex.error()}>
@@ -1101,7 +1531,7 @@ export function Workspace() {
                       <Show when={projects.loading()}>
                         <p role="status">Loading source and recovery state…</p>
                       </Show>
-                      <SourceEditor workspace={projects} latex={latex} />
+                      <SourceEditor workspace={projects} latex={latex} onStats={setDocStats} />
                     </Show>
                   </Show>
                 </Show>
@@ -1127,6 +1557,18 @@ export function Workspace() {
                 <span class="document-path" title={projects.file()?.path}>
                   {projects.file()?.path}
                 </span>
+              </Show>
+              <Show when={docStats()}>
+                {(stats) => (
+                  <span
+                    class="document-stats"
+                    title="Approximate prose words; LaTeX commands and comments are excluded"
+                  >
+                    {stats().selectionCharacters
+                      ? `${stats().selectionWords.toLocaleString()} selected`
+                      : `${stats().words.toLocaleString()} words`}
+                  </span>
+                )}
               </Show>
             </div>
             <AgentImagePreview agent={agent} />
@@ -1228,6 +1670,24 @@ export function Workspace() {
                   retained={!!latex.state()?.successful}
                   onAction={recoverPdf}
                   onDetails={() => setDialog('build')}
+                  onAskAgent={() => {
+                    const problem = issue();
+                    const instruction =
+                      'Fix this error. Use the build diagnostics and source context, explain the likely cause before editing, and preserve unrelated writing.';
+                    const previous = agent.draft().trim();
+                    agent.setDraft(
+                      previous
+                        ? `${previous}\n\n${instruction}`
+                        : `${instruction}${problem ? `\n\nCurrent build guidance: ${problem.title}. ${problem.detail}` : ''}`,
+                    );
+                    agent.setOpen(true);
+                    setNotice(
+                      'Build error added to the assistant draft. Review it before sending.',
+                    );
+                    requestAnimationFrame(() =>
+                      document.querySelector<HTMLTextAreaElement>('.agent-prompt')?.focus(),
+                    );
+                  }}
                   onDismiss={() => {
                     setDismissedPdfIssue(pdfIssueKey());
                     pdf?.querySelector<HTMLButtonElement>('.build-status')?.focus();
@@ -1292,9 +1752,6 @@ export function Workspace() {
                       <p class="paper-disclaimer">Static layout reference · not compiled</p>
                     </Show>
                   </div>
-                  <div class="pdf-bottom">
-                    <span>{example() ? 'Example page 1 of 1' : 'No PDF loaded'}</span>
-                  </div>
                 </>
               }
             >
@@ -1331,6 +1788,7 @@ export function Workspace() {
             <div
               class="notice"
               role="status"
+              title={notice()}
               onPointerEnter={() => setNoticePaused(true)}
               onPointerLeave={() => setNoticePaused(false)}
               onFocusIn={() => setNoticePaused(true)}
@@ -1344,6 +1802,52 @@ export function Workspace() {
             </div>
           </Show>
         </div>
+        <Show when={projects.project()}>
+          <button
+            class="status-button save-status"
+            classList={{ 'save-error': !!projects.error() }}
+            title={projects.error() || 'Saved in your project folder'}
+            onClick={() => {
+              if (projects.error()) void projects.flush();
+              else setDialog('settings');
+            }}
+          >
+            <Icon
+              name={projects.error() ? 'warning' : projects.saved() ? 'check' : 'save'}
+              size={14}
+            />
+            {projects.error()
+              ? 'Save failed · retry'
+              : projects.file()?.conflict
+                ? 'Conflict · review'
+                : projects.saved()
+                  ? 'Saved'
+                  : 'Saving…'}
+          </button>
+        </Show>
+        <Show
+          when={
+            !updates.state()?.skipped &&
+            (updates.state()?.phase === 'available' ||
+              updates.state()?.phase === 'downloading' ||
+              updates.state()?.phase === 'ready')
+          }
+        >
+          <button
+            class="status-button update-status"
+            onClick={() => setDialog('updates')}
+            title="Open update center"
+          >
+            <Icon name={updates.state()?.phase === 'ready' ? 'check' : 'update'} size={14} />
+            {updates.state()?.phase === 'ready'
+              ? 'Restart to update'
+              : updates.state()?.phase === 'downloading'
+                ? `Updating ${Math.round(updates.state()?.progress ?? 0)}%`
+                : updates.state()?.skipped
+                  ? 'Update available'
+                  : `Update ${updates.state()?.latestVersion} available`}
+          </button>
+        </Show>
         <button class="status-button" onClick={() => setDialog('service')}>
           <span class="status-dot" classList={{ ready: service().state === 'ready' }} />
           {service().state === 'ready'
@@ -1361,7 +1865,7 @@ export function Workspace() {
           <Icon name="gitBranch" size={14} />
           {gitStatus()?.repository
             ? `Git · ${gitStatus()?.branch ?? 'detached'}${gitStatus()?.files.length ? ` · ${gitStatus()?.files.length} changed` : ''}`
-            : 'Git · check status'}
+            : 'Git'}
         </button>
       </footer>
       <AppearanceDialog
@@ -1416,6 +1920,18 @@ export function Workspace() {
         }}
       />
 
+      <HistoryDialog
+        open={historyOpen()}
+        projectId={() => projects.project()?.id}
+        onClose={() => setHistoryOpen(false)}
+        beforeRestore={() => projects.flushPending()}
+        onRestored={async () => {
+          const active = projects.active();
+          if (active) await projects.reload(active);
+          await projects.command({ type: 'refresh' });
+        }}
+        report={setNotice}
+      />
       <References
         open={referencesOpen()}
         onClose={() => setReferencesOpen(false)}
@@ -1659,9 +2175,15 @@ export function Workspace() {
             ? 'Workspace tools'
             : dialog() === 'settings'
               ? 'Workspace settings'
-              : dialog() === 'service'
-                ? 'Desktop service'
-                : availability().title
+              : dialog() === 'updates'
+                ? 'Updates'
+                : dialog() === 'about'
+                  ? 'About Loom'
+                  : dialog() === 'service'
+                    ? 'Desktop service'
+                    : dialog() === 'shortcuts'
+                      ? 'Keyboard shortcuts'
+                      : availability().title
         }
         open={
           dialog() !== null &&
@@ -1676,6 +2198,96 @@ export function Workspace() {
           <button class="primary-button" onClick={() => setDialog(null)}>
             Back to workspace
           </button>
+        </Show>
+        <Show when={dialog() === 'updates'}>
+          <UpdatesPanel updates={updates} beforeInstall={beforeInstall} />
+        </Show>
+        <Show when={dialog() === 'about'}>
+          <AboutPanel
+            updates={updates}
+            onUpdates={() => setDialog('updates')}
+            onDiagnostics={() => void window.loom?.openDiagnostics()}
+          />
+        </Show>
+        <Show when={dialog() === 'shortcuts'}>
+          <dl class="shortcut-list">
+            <div>
+              <dt>
+                <kbd>{modKey}</kbd> <kbd>K</kbd>
+              </dt>
+              <dd>Command palette</dd>
+            </div>
+            <div>
+              <dt>
+                <kbd>{modKey}</kbd> <kbd>P</kbd>
+              </dt>
+              <dd>Open file</dd>
+            </div>
+            <div>
+              <dt>
+                <kbd>{modKey}</kbd> <kbd>S</kbd>
+              </dt>
+              <dd>Save current file</dd>
+            </div>
+            <div>
+              <dt>
+                <kbd>{modKey}</kbd> <kbd>W</kbd>
+              </dt>
+              <dd>Close current tab</dd>
+            </div>
+            <div>
+              <dt>
+                <kbd>{modKey}</kbd> <kbd>B</kbd>
+              </dt>
+              <dd>Toggle sidebar</dd>
+            </div>
+            <div>
+              <dt>
+                <kbd>{modKey}</kbd> <kbd>O</kbd>
+              </dt>
+              <dd>Open project library</dd>
+            </div>
+            <div>
+              <dt>
+                <kbd>{modKey}</kbd> <kbd>Shift</kbd> <kbd>G</kbd>
+              </dt>
+              <dd>Review Git changes</dd>
+            </div>
+            <div>
+              <dt>
+                <kbd>{modKey}</kbd> <kbd>Shift</kbd> <kbd>N</kbd>
+              </dt>
+              <dd>New agent conversation</dd>
+            </div>
+            <div>
+              <dt>
+                <kbd>{modKey}</kbd> <kbd>Alt</kbd> <kbd>1</kbd> / <kbd>2</kbd> / <kbd>3</kbd>
+              </dt>
+              <dd>Focus source, PDF or split view</dd>
+            </div>
+            <div>
+              <dt>
+                <kbd>F6</kbd> / <kbd>Shift</kbd> <kbd>F6</kbd>
+              </dt>
+              <dd>Move focus between panels</dd>
+            </div>
+            <div>
+              <dt>
+                <kbd>Ctrl</kbd> <kbd>Tab</kbd>
+              </dt>
+              <dd>Switch to the next open file</dd>
+            </div>
+            <div>
+              <dt>
+                <kbd>?</kbd>
+              </dt>
+              <dd>Open this shortcut sheet</dd>
+            </div>
+          </dl>
+          <p class="help-text">
+            On macOS use ⌘ in place of Ctrl. Single-letter shortcuts pause while typing in the
+            editor or a field.
+          </p>
         </Show>
         <Show when={dialog() === 'tools' && projects.project()}>
           <section class="dialog-section">
@@ -1786,6 +2398,20 @@ export function Workspace() {
             <p class="muted">{latex.languageStatus()}</p>
           </div>
         </Show>
+        <Show when={dialog() === 'settings'}>
+          <section class="dialog-section">
+            <h3>Loom</h3>
+            <p class="muted">Version {updates.state()?.currentVersion ?? APP_VERSION}</p>
+            <div class="button-row">
+              <button class="secondary-button" onClick={() => setDialog('updates')}>
+                Updates
+              </button>
+              <button class="secondary-button" onClick={() => setDialog('about')}>
+                About Loom
+              </button>
+            </div>
+          </section>
+        </Show>
         <Show when={dialog() === 'tools' || dialog() === 'settings'}>
           <section class="dialog-section">
             <h3>Agent</h3>
@@ -1845,14 +2471,23 @@ export function Workspace() {
                 This window uses a focused view. Widen it to 1100px for all three columns.
               </p>
             </Show>
-            <label class="check-row">
-              <input
-                type="checkbox"
-                checked={layout().sidebarOpen}
-                onChange={(e) => update({ sidebarOpen: e.currentTarget.checked })}
-              />
-              Show sidebar in split view
-            </label>
+            <Show
+              when={!narrow()}
+              fallback={
+                <button class="secondary-button" onClick={() => setDialog('files')}>
+                  Open project files
+                </button>
+              }
+            >
+              <label class="check-row">
+                <input
+                  type="checkbox"
+                  checked={layout().sidebarOpen}
+                  onChange={(e) => update({ sidebarOpen: e.currentTarget.checked })}
+                />
+                Show sidebar in split view
+              </label>
+            </Show>
             <label class="check-row">
               <input
                 type="checkbox"
@@ -1968,6 +2603,13 @@ export function Workspace() {
             >
               Restart service
             </button>
+            <button
+              class="secondary-button"
+              disabled={!window.loom}
+              onClick={() => void window.loom?.openDiagnostics()}
+            >
+              Open diagnostics folder
+            </button>
           </div>
           <p class="help-text">
             Restarting interrupts Loom-managed builds and agents. Your saved paper and recovery
@@ -1975,6 +2617,22 @@ export function Workspace() {
           </p>
         </Show>
       </Modal>
+      <CommandPalette
+        open={paletteOpen()}
+        mode={paletteMode()}
+        commands={paletteCommands()}
+        files={paletteFiles()}
+        onOpenFile={(id) => {
+          void projects
+            .select(id)
+            .then(() =>
+              requestAnimationFrame(() =>
+                document.querySelector<HTMLElement>('.cm-content')?.focus(),
+              ),
+            );
+        }}
+        onClose={() => setPaletteOpen(false)}
+      />
     </div>
   );
 }

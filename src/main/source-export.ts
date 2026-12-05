@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, relative, resolve, join } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { atomicReplace } from '../fs-atomic';
 
 export async function writeSourceExport(
   destination: string,
@@ -25,23 +25,5 @@ export async function writeSourceExport(
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
-  const temp = join(directory, `.loom-source-${randomUUID()}.tmp`);
-  try {
-    const handle = await fs.open(temp, 'wx', 0o600);
-    try {
-      await handle.writeFile(bytes);
-      await handle.sync();
-    } finally {
-      await handle.close();
-    }
-    await fs.rename(temp, target);
-    const folder = await fs.open(directory, 'r');
-    try {
-      await folder.sync();
-    } finally {
-      await folder.close();
-    }
-  } finally {
-    await fs.rm(temp, { force: true });
-  }
+  await atomicReplace(target, bytes, '.loom-source-');
 }

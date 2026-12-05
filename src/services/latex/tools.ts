@@ -5,15 +5,22 @@ import { homedir } from 'node:os';
 import { toolNames, type BuildState } from '../../contracts/latex';
 
 export type Tool = BuildState['tools'][number] & { executable: string | null };
+/** Keep the beginning (first errors) and end (final status) of long tool output. */
+export function boundedOutput(value: string, limit = 140000): string {
+  if (value.length <= limit) return value;
+  const marker = '\n… [output truncated] …\n';
+  const head = Math.floor(limit * 0.3);
+  return value.slice(0, head) + marker + value.slice(-(limit - head - marker.length));
+}
 // The small supervisor owns the entire native process group. A separate, always
 // drained ownership pipe detects owner death even when tool stdin is backpressured.
 const supervisor = `
 const {spawn}=require('node:child_process');
 const {Socket}=require('node:net');
-const child=spawn(process.argv[1],process.argv.slice(2),{stdio:['pipe','pipe','pipe'],detached:process.platform!=='win32'});
+const child=spawn(process.argv[1],process.argv.slice(2),{stdio:['pipe','pipe','pipe'],detached:process.platform!=='win32',windowsHide:true});
 let ending=false;
 function kill(signal){try{if(process.platform==='win32')child.kill(signal);else process.kill(-child.pid,signal)}catch{}}
-function stop(){if(ending)return;ending=true;kill('SIGTERM');setTimeout(()=>kill('SIGKILL'),500).unref()}
+function stop(){if(ending)return;ending=true;if(process.platform==='win32'){try{spawn('taskkill',['/PID',String(child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'}).on('error',()=>{})}catch{}}kill('SIGTERM');setTimeout(()=>kill('SIGKILL'),500).unref()}
 const owner=new Socket({fd:3,readable:true,writable:false});
 owner.on('end',stop);owner.on('error',stop);owner.resume();
 child.stdin.on('error',stop);
@@ -62,9 +69,10 @@ export function runTool(
       timedOut = false;
     const append = (stream: 'stdout' | 'stderr') => (bytes: Buffer) => {
       const text = bytes.toString('utf8');
-      output = (output + text).slice(-(options.maxOutputBytes ?? 140000));
-      if (stream === 'stdout') stdout = (stdout + text).slice(-(options.maxOutputBytes ?? 140000));
-      else stderr = (stderr + text).slice(-(options.maxOutputBytes ?? 140000));
+      const limit = options.maxOutputBytes ?? 140000;
+      output = boundedOutput(output + text, limit);
+      if (stream === 'stdout') stdout = boundedOutput(stdout + text, limit);
+      else stderr = boundedOutput(stderr + text, limit);
       options.onOutput?.(text);
     };
     child.stdout.on('data', append('stdout'));

@@ -933,7 +933,7 @@ test('picker copies outside images and retains project files in a mixed selectio
   const name = (await chip.getAttribute('aria-label'))!.replace('Remove attached file ', '');
   expect(await readFile(join(root, name))).toEqual(bytes);
   expect(await readFile(external)).toEqual(bytes);
-  await expect(page.getByText('1 image copied into this paper.')).toBeVisible();
+  await expect(page.getByText('1 file copied into this paper.')).toBeVisible();
   await expect(page.locator('.cm-editor')).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'More workspace actions', exact: true }),
@@ -955,6 +955,46 @@ test('picker copies outside images and retains project files in a mixed selectio
   await expect(chip).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Ask about your paper' })).toBeFocused();
   expect(await readFile(join(root, name))).toEqual(bytes);
+});
+
+test('picker copies outside reference PDFs and Markdown files and sends their paths', async () => {
+  const pdf = Buffer.from('%PDF-1.7\nsynthetic reference\n%%EOF\n');
+  const markdown = '# Reference notes\nSynthetic summary.\n';
+  const pdfSource = join(directory, 'reference.pdf'),
+    markdownSource = join(directory, 'notes.md');
+  await writeFile(pdfSource, pdf);
+  await writeFile(markdownSource, markdown);
+  await connect();
+  await stubNativeOpenDialog([pdfSource, markdownSource]);
+  await page.getByRole('button', { name: 'Attach paper files or images' }).click();
+  const pdfChip = page.getByRole('button', { name: /Remove attached file loom-import-.*\.pdf/ });
+  const markdownChip = page.getByRole('button', {
+    name: /Remove attached file loom-import-.*\.md/,
+  });
+  await expect(pdfChip).toBeVisible();
+  await expect(markdownChip).toBeVisible();
+  await expect(page.getByText('2 files copied into this paper.')).toBeVisible();
+  const pdfName = (await pdfChip.getAttribute('aria-label'))!.replace('Remove attached file ', '');
+  const markdownName = (await markdownChip.getAttribute('aria-label'))!.replace(
+    'Remove attached file ',
+    '',
+  );
+  expect(await readFile(join(root, pdfName))).toEqual(pdf);
+  expect(await readFile(join(root, markdownName), 'utf8')).toBe(markdown);
+  expect(await readFile(pdfSource)).toEqual(pdf);
+  const tray = page.getByRole('group', { name: 'Attachments to send' });
+  await expect(tray.locator('.agent-attachment-file')).toContainText([pdfName, markdownName]);
+  await page
+    .getByRole('textbox', { name: 'Ask about your paper' })
+    .fill('Summarize the attached reference files.');
+  await page.getByRole('button', { name: 'Send to agent' }).click();
+  await expect.poll(() => requestBodies.some((entry) => entry.path.endsWith('/prompt'))).toBe(true);
+  const payload = requestBodies.find((entry) => entry.path.endsWith('/prompt'))!.body;
+  expect(payload.text).toContain(pdfName);
+  expect(payload.text).toContain(markdownName);
+  const files = (payload.files as Array<{ uri: string }>).map((file) => fileURLToPath(file.uri));
+  expect(files).toContain(join(root, pdfName));
+  expect(files).toContain(join(root, markdownName));
 });
 
 test('picker reports a partial import without attaching an unimported file', async () => {

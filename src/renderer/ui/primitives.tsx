@@ -45,6 +45,7 @@ export function Modal(props: {
   children: JSX.Element;
   initialFocus?: string;
   icon?: IconName;
+  wide?: boolean;
 }) {
   const titleId = createUniqueId();
   let dialog!: HTMLDialogElement;
@@ -53,7 +54,10 @@ export function Modal(props: {
     if (props.open && !dialog.open) {
       previous = document.activeElement as HTMLElement;
       dialog.showModal();
-      if (props.initialFocus) dialog.querySelector<HTMLElement>(props.initialFocus)?.focus();
+      const target = props.initialFocus
+        ? dialog.querySelector<HTMLElement>(props.initialFocus)
+        : dialog.querySelector<HTMLElement>('.modal-heading h2');
+      target?.focus();
     } else if (!props.open && dialog.open) {
       dialog.close();
       previous?.focus();
@@ -68,6 +72,7 @@ export function Modal(props: {
       inert={!props.open}
       aria-hidden={!props.open}
       aria-labelledby={titleId}
+      classList={{ 'modal-wide': props.wide }}
       onCancel={(event) => {
         event.preventDefault();
         props.onClose();
@@ -86,7 +91,7 @@ export function Modal(props: {
       }}
     >
       <div class="modal-heading">
-        <h2 id={titleId}>
+        <h2 id={titleId} tabIndex={-1}>
           {props.icon && <Icon name={props.icon} size={21} />}
           {props.title}
         </h2>

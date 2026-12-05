@@ -9,7 +9,7 @@ import { harnessExecutable } from './runtime';
 import { openCodeServerEndpoint } from './startup';
 import { OpenCodeClassicAdapter, supportedClassicVersion } from './opencode-classic';
 import { openCodeExecution } from './evidence';
-import { agentRequestError } from './request-error';
+import { agentRequestError, AgentRequestError } from './request-error';
 
 const nativeObject = z.record(z.string(), z.unknown());
 export const object = (value: unknown): Record<string, unknown> => nativeObject.parse(value);
@@ -18,7 +18,11 @@ export const string = (value: unknown, fallback = '') =>
   typeof value === 'string' ? value : fallback;
 export const dataList = (value: unknown) => list(object(value).data);
 export function supportedVersion(version: string) {
-  return /^2\.2\.(?:[1-9]\d*)(?:$|[-+])/.test(version);
+  const match = /^2\.(\d+)\.(\d+)(?:$|[-+])/.exec(version);
+  if (!match) return false;
+  const minor = Number(match[1]),
+    patch = Number(match[2]);
+  return minor > 2 || (minor === 2 && patch >= 1);
 }
 export function privateEndpoint(endpoint: string) {
   const url = new URL(endpoint);
@@ -148,14 +152,18 @@ export class OpenCodeAdapter implements HarnessAdapter {
       );
     if (!supportedVersion(found.version) && !supportedClassicVersion(found.version))
       throw new Error(
-        `OpenCode ${found.version} is not supported. This Loom build supports OpenCode 1.19.x and 2.2.x from 2.2.1.`,
+        `OpenCode ${found.version} is not supported. This Loom build supports OpenCode 1.19.x and 2.2.x or newer 2.x releases.`,
       );
     const password = randomBytes(32).toString('hex');
     const child = spawnOwnedTool(
       found.executable,
       ['serve', '--hostname', '127.0.0.1', '--port', '0'],
       directory,
-      { OPENCODE_SERVER_PASSWORD: password, OPENCODE_SERVER_USERNAME: 'opencode' },
+      {
+        OPENCODE_SERVER_PASSWORD: password,
+        OPENCODE_PASSWORD: password,
+        OPENCODE_SERVER_USERNAME: 'opencode',
+      },
     );
     try {
       const endpoint = await new Promise<string>((resolve, reject) => {
@@ -239,32 +247,55 @@ export class OpenCodeAdapter implements HarnessAdapter {
     this.version = string(info.version);
     if (!supportedVersion(this.version))
       throw new Error(
-        `OpenCode ${this.version || 'unknown'} is incompatible. This Loom build supports 2.2.x from 2.2.1.`,
+        `OpenCode ${this.version || 'unknown'} is incompatible. This Loom build supports 2.2.x or newer 2.x releases.`,
       );
   }
   async models(directory: string): Promise<AgentModel[]> {
-    const response = await this.request(
-      'GET',
-      '/api/model?location[directory]=' + encodeURIComponent(directory),
-    );
-    const models = dataList(response)
-      .map(object)
-      .filter((m) => m.enabled === true && m.type === 'chat')
-      .map((m) => {
-        const c = object(m.capabilities);
-        return {
-          id: string(m.id),
-          providerId: string(m.providerID),
-          name: string(m.name),
-          images: Array.isArray(c.input) && c.input.includes('image'),
-          tools: c.tools === true,
-          reasoningEfforts: Array.isArray(m.variants)
-            ? m.variants.map((v) => string(object(v).id)).filter(Boolean)
-            : [],
-        };
-      })
-      .filter((m) => m.id && m.providerId)
-      .slice(0, 3000);
+    const path = '/api/model?location[directory]=' + encodeURIComponent(directory);
+    const read = async () =>
+      dataList(await this.request('GET', path))
+        .map(object)
+        .filter((m) => m.enabled === true && m.type === 'chat')
+        .map((m) => {
+          const c = object(m.capabilities);
+          return {
+            id: string(m.id),
+            providerId: string(m.providerID),
+            name: string(m.name),
+            images: Array.isArray(c.input) && c.input.includes('image'),
+            tools: c.tools === true,
+            reasoningEfforts: Array.isArray(m.variants)
+              ? m.variants.map((v) => string(object(v).id)).filter(Boolean)
+              : [],
+          };
+        })
+        .filter((m) => m.id && m.providerId)
+        .slice(0, 3000);
+    const fingerprint = (catalog: AgentModel[]) =>
+      catalog.map((m) => `${m.providerId}:${m.id}`).join('\n');
+    // A cold OpenCode server scans its location before answering with a complete catalog.
+    // Require two agreeing non-empty reads so a partial startup list is not shown as final.
+    let models: AgentModel[] = [],
+      previous = '',
+      lastError: unknown;
+    for (let attempt = 0; attempt < 10; attempt++) {
+      try {
+        const next = await read();
+        lastError = undefined;
+        if (next.length) {
+          models = next;
+          if (fingerprint(next) === previous) break;
+          previous = fingerprint(next);
+        }
+      } catch (error) {
+        lastError = error;
+        // Authentication and request errors will not resolve by waiting.
+        if (error instanceof AgentRequestError && error.status !== null && error.status < 500)
+          throw error;
+      }
+      if (attempt < 9) await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    if (!models.length && lastError) throw lastError;
     try {
       const preferred = object(
         object(

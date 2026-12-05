@@ -6,6 +6,8 @@ import { ProjectService } from '../project/projects';
 import { BuildService } from '../latex/builds';
 import { projectStructure } from '../latex/language';
 import { diagnosticContext } from './diagnostic-context';
+import { hasUnreviewedSource, isSourceSaved } from '../../domain/projectState';
+import { APP_VERSION } from '../../version';
 const rpc = z.object({
   jsonrpc: z.literal('2.0'),
   id: z.union([z.string(), z.number()]).optional(),
@@ -112,7 +114,7 @@ export class AgentTools {
         let context = this.projects.buildContext(this.projectId);
         if (
           (mutates || input.name === 'build_pdf') &&
-          context.snapshot.files.some((file) => !file.deleted && (!file.saved || file.conflict))
+          context.snapshot.files.some(hasUnreviewedSource)
         )
           throw new Error('Save or resolve the paper before changing files or building.');
         if (input.name === 'paper_structure') return projectStructure(context);
@@ -141,9 +143,7 @@ export class AgentTools {
         await this.projects.refresh();
         context = this.projects.buildContext(this.projectId);
         return {
-          saved: context.snapshot.files.every(
-            (file) => file.deleted || (file.saved && !file.conflict),
-          ),
+          saved: context.snapshot.files.every(isSourceSaved),
           revision: context.snapshot.sourceRevision,
           mainDocument:
             context.files.find((file) => file.id === context.snapshot.rootId)?.path ?? null,
@@ -209,7 +209,7 @@ export class AgentTools {
           result = {
             protocolVersion: '2024-11-05',
             capabilities: { tools: {} },
-            serverInfo: { name: 'loom-paper', version: '0.1.0' },
+            serverInfo: { name: 'loom-paper', version: APP_VERSION },
           };
         else if (call.method === 'ping') result = {};
         else if (call.method === 'tools/list')

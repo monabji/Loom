@@ -1,6 +1,6 @@
 {
   "name": "loom",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A local scientific writing workspace — LaTeX source, builds and PDF",
   "desktopName": "org.loom.workspace.desktop",
   "author": "Loom contributors",
@@ -8,15 +8,15 @@
   "main": "out/main/index.js",
   "packageManager": "npm@11.19.0",
   "engines": {
-    "node": "^22.12.0 || ^24.0.0 || >=26.0.0",
+    "node": "^22.13.0 || ^24.0.0 || >=26.0.0",
     "npm": ">=11"
   },
   "scripts": {
     "dev": "electron-vite dev",
     "dev:ui": "vite --config vite.renderer.config.mts --host 127.0.0.1",
     "start": "electron-vite preview",
-    "format": "prettier --write src tests scripts examples *.ts *.mts *.json README.md CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md .github",
-    "format:check": "prettier --check src tests scripts examples *.ts *.mts *.json README.md CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md .github",
+    "format": "prettier --write src tests scripts examples docs README.md CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md CHANGELOG.md ROADMAP.md GOVERNANCE.md SUPPORT.md CITATION.cff *.ts *.mts *.json .github",
+    "format:check": "prettier --check src tests scripts examples docs README.md CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md CHANGELOG.md ROADMAP.md GOVERNANCE.md SUPPORT.md CITATION.cff *.ts *.mts *.json .github",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:e2e": "playwright test",
@@ -40,9 +40,9 @@
     "@codemirror/state": "6.7.6",
     "@codemirror/view": "6.43.15",
     "@lezer/highlight": "1.2.5",
-    "@opencode-ai/sdk": "1.19.5",
-    "codemirror": "6.0.2",
+    "@opencode-ai/sdk": "1.19.6",
     "diff": "9.0.0",
+    "electron-updater": "^6.8.11",
     "fflate": "0.8.3",
     "pdfjs-dist": "6.5.438",
     "solid-js": "1.9.18",
@@ -70,6 +70,13 @@
     "directories": {
       "output": "release"
     },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "monabji",
+        "repo": "loom"
+      }
+    ],
     "files": [
       "out/**/*",
       "package.json"
@@ -81,6 +88,7 @@
       ],
       "category": "Office",
       "executableName": "loom",
+      "executableArgs": [],
       "syncDesktopName": true
     },
     "extraResources": [
@@ -107,8 +115,23 @@
       {
         "from": "examples/phase-3/missing-package",
         "to": "examples/phase-3/missing-package"
+      },
+      {
+        "from": "LICENSE",
+        "to": "notices/Loom-LICENSE.txt"
+      },
+      {
+        "from": "design/brand/fonts/OFL.txt",
+        "to": "notices/Manrope-OFL.txt"
+      },
+      {
+        "from": "src/renderer/ui/provider-assets/README.md",
+        "to": "notices/provider-marks.md"
       }
     ]
   },
-  "license": "MIT"
+  "license": "MIT",
+  "overrides": {
+    "cross-spawn": "8.0.0"
+  }
 }

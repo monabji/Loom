@@ -9,6 +9,7 @@ import type {
   StructureItem,
 } from '../../contracts/latex';
 import type { ProjectWorkspace } from '../editor/documents';
+import { hasSourceConflict } from '../../domain/projectState';
 export function createLatexWorkspace(
   projects: ProjectWorkspace,
   report: (message: string) => void,
@@ -59,10 +60,10 @@ export function createLatexWorkspace(
       else void compile(intent.clean);
     }, 350);
   }
-  const dirty = () => {
-    projects.version();
-    return !!projects.project()?.files.some((f) => projects.live(f.id)?.dirty);
-  };
+  const dirty = () =>
+    typeof projects.anyDirty === 'function'
+      ? projects.anyDirty()
+      : !!projects.project()?.files.some((file) => projects.live(file.id)?.dirty);
   const stale = () => {
     const successful = state()?.successful,
       project = projects.project();
@@ -177,7 +178,7 @@ export function createLatexWorkspace(
         setError('Choose the main document in PDF settings before creating the PDF.');
         return;
       }
-      if (projects.project()?.files.some((f) => !f.deleted && f.conflict)) {
+      if (projects.project()?.files.some(hasSourceConflict)) {
         const explicit = !automatic || !!manualIntent;
         clearManual();
         if (explicit) setError('Review the external changes before updating the PDF.');

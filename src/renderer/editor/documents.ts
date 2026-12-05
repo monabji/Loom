@@ -38,6 +38,14 @@ export function createProjectWorkspace(
   const docs = new Map<string, LiveDocument>(),
     timers = new Map<string, ReturnType<typeof setTimeout>>(),
     carets = new Map<string, Caret>();
+  let dirtyCount = 0;
+  const [dirtyVersion, setDirtyVersion] = createSignal(0);
+  function setDocumentDirty(document: LiveDocument, dirty: boolean) {
+    if (document.dirty === dirty) return;
+    document.dirty = dirty;
+    dirtyCount += dirty ? 1 : -1;
+    setDirtyVersion((value) => value + 1);
+  }
   let disposed = false,
     preferencesTimer: ReturnType<typeof setTimeout> | undefined,
     queue: Promise<unknown> = Promise.resolve(),
@@ -56,6 +64,8 @@ export function createProjectWorkspace(
       docs.clear();
       loading.clear();
       carets.clear();
+      dirtyCount = 0;
+      setDirtyVersion((value) => value + 1);
       setActive('');
       setTabs([]);
       setFont(14);
@@ -96,10 +106,10 @@ export function createProjectWorkspace(
       // An acknowledged own write advances the bridge even if typing continued.
       // Keep newer text dirty; do not apply the older document over it.
       if (ack?.id === f.id && !f.conflict && d.doc.getText('source').toString() === ack.text)
-        d.dirty = false;
+        setDocumentDirty(d, false);
       if (ack?.id === f.id && !f.conflict && f.baseline === ack.text) {
         d.baseline = f.baseline;
-        d.dirty = d.doc.getText('source').toString() !== ack.text;
+        setDocumentDirty(d, d.doc.getText('source').toString() !== ack.text);
         d.doc.transact(() => d.doc.getMap('bridge').set('baseline', f.baseline), 'service');
       }
       if (!d.dirty) {
@@ -116,6 +126,10 @@ export function createProjectWorkspace(
         snapshot.files.find((f) => !f.deleted && f.text !== null);
       if (first) void select(first.id);
     } else if (!docs.has(active()) && !loading.has(active())) void select(active());
+    else if (active() && docs.has(active()) && !snapshot.files.some((file) => file.loaded))
+      // Reopening the same project resets the service's loaded document. Ask
+      // for it explicitly so external updates keep flowing into the live tab.
+      void request({ type: 'load', fileId: active() });
   }
   function request(
     input: ProjectCommand | (() => ProjectCommand | undefined),
@@ -182,21 +196,74 @@ export function createProjectWorkspace(
   }
   function persistPreferences() {
     if (!project()) return Promise.resolve(undefined);
-    return request({
-      type: 'preferences',
-      value: JSON.stringify({
-        active: active(),
-        tabs: tabs(),
-        font: font(),
-        wrap: wrap(),
-        layout: storedLayout(),
-        carets: Object.fromEntries(carets),
-      }),
-    });
+    const ids = new Set(
+      (project()?.files ?? []).filter((file) => !file.deleted).map((file) => file.id),
+    );
+    const payload: Record<string, unknown> = {
+      active: active(),
+      tabs: tabs()
+        .filter((id) => ids.has(id))
+        .slice(-50),
+      font: font(),
+      wrap: wrap(),
+      layout: storedLayout(),
+      carets: Object.fromEntries([...carets].filter(([id]) => ids.has(id)).slice(-50)),
+    };
+    let value = JSON.stringify(payload);
+    // Preferences are cosmetic. Prune recovery state deterministically rather
+    // than exceeding the contract and locking project switching.
+    if (value.length > 19_000) {
+      payload.carets = {};
+      value = JSON.stringify(payload);
+    }
+    if (value.length > 19_000) {
+      payload.tabs = [];
+      value = JSON.stringify(payload);
+    }
+    return request({ type: 'preferences', value });
   }
   function preferences() {
     clearTimeout(preferencesTimer);
     preferencesTimer = setTimeout(() => void persistPreferences(), 300);
+  }
+  async function closeTab(id: string): Promise<boolean> {
+    if (!tabs().includes(id)) return true;
+    const live = docs.get(id);
+    if (live?.dirty) {
+      const result = await flush(id);
+      if (result && !result.ok) return false;
+    }
+    const index = tabs().indexOf(id);
+    const remaining = tabs().filter((tab) => tab !== id);
+    setTabs(remaining);
+    if (docs.get(id)) {
+      const closed = docs.get(id)!;
+      docs.delete(id);
+      carets.delete(id);
+      timers.delete(id);
+      setDocumentDirty(closed, false);
+      void closed.persistence.destroy();
+      closed.doc.destroy();
+    }
+    if (active() === id) {
+      const next = remaining[Math.min(index, remaining.length - 1)];
+      if (next) await select(next);
+      else setActive('');
+    }
+    preferences();
+    return true;
+  }
+  /** Discard local recovery for a file and reload the authoritative service copy. */
+  async function reload(id: string): Promise<void> {
+    const live = docs.get(id);
+    if (!live) return select(id);
+    clearTimeout(timers.get(id));
+    timers.delete(id);
+    docs.delete(id);
+    setDocumentDirty(live, false);
+    await live.persistence.clearData();
+    live.doc.destroy();
+    await select(id);
   }
   async function select(id: string) {
     const f = project()?.files.find((f) => f.id === id);
@@ -249,7 +316,7 @@ export function createProjectWorkspace(
             recoveredText !== recovered
           ) {
             d.baseline = recovered;
-            d.dirty = true;
+            setDocumentDirty(d, true);
           } else {
             if (loaded.update.length) Y.applyUpdate(doc, Uint8Array.from(loaded.update), 'service');
             d.baseline = loaded.baseline;
@@ -261,7 +328,7 @@ export function createProjectWorkspace(
               setVersion((v) => v + 1);
               return;
             }
-            d.dirty = true;
+            setDocumentDirty(d, true);
             setEditVersion((v) => v + 1);
             setVersion((v) => v + 1);
             clearTimeout(timers.get(id));
@@ -331,7 +398,8 @@ export function createProjectWorkspace(
       if (!(await flushPending())) return;
       clearTimeout(preferencesTimer);
       const preferencesResult = await persistPreferences();
-      if (project() && !preferencesResult?.ok) return;
+      if (project() && preferencesResult && !preferencesResult.ok)
+        report('Workspace state could not be saved; the project opens anyway.');
       await queue;
       const result =
         typeof choice === 'string'
@@ -353,7 +421,11 @@ export function createProjectWorkspace(
     version();
     const f = file(),
       d = docs.get(active());
-    return !!f?.saved && (!d || (!d.dirty && d.doc.getText('source').toString() === d.baseline));
+    return !!f?.saved && (!d || !d.dirty);
+  };
+  const anyDirty = () => {
+    dirtyVersion();
+    return dirtyCount > 0;
   };
   async function locate(id: string, offset: number, length = 0) {
     const projectId = project()?.id;
@@ -371,15 +443,47 @@ export function createProjectWorkspace(
   onMount(() => {
     if (!options.libraryFirst) void request({ type: 'current' });
     let refreshing = false;
-    const interval = setInterval(async () => {
-      if (refreshing || !project() || pending()) return;
-      refreshing = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsavedDocuments = () => [...docs.values()].some((d) => d.dirty);
+    const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const schedule = (delay: number) => {
+      if (disposed) return;
+      clearTimeout(timer);
+      timer = setTimeout(() => void pump(), delay);
+    };
+    const pump = async () => {
+      if (disposed) return;
       try {
-        if (await flushPending()) await request({ type: 'refresh' });
+        if (!refreshing && project() && !pending()) {
+          refreshing = true;
+          try {
+            if (await flushPending())
+              await request({
+                type: 'refresh',
+                knownRevision: project()?.workspaceRevision,
+              });
+          } finally {
+            refreshing = false;
+          }
+        }
       } finally {
-        refreshing = false;
+        // Poll quickly only while a save or external merge is in flight. An
+        // idle paper is refreshed on focus and on a slow background cadence.
+        // The service watcher pushes real changes immediately; this is only a
+        // fallback for filesystems where recursive watching is unavailable.
+        schedule(hidden() ? 60_000 : unsavedDocuments() ? 1_000 : 10_000);
       }
-    }, 1000);
+    };
+    const refreshNow = () => {
+      if (hidden()) return;
+      clearTimeout(timer);
+      void pump();
+    };
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function')
+      window.addEventListener('focus', refreshNow);
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function')
+      document.addEventListener('visibilitychange', refreshNow);
+    schedule(1_000);
     const unsubscribe = window.loom?.onServiceEvent((event) => {
       if (event.status.state === 'ready' && project())
         void (async () => {
@@ -387,6 +491,16 @@ export function createProjectWorkspace(
           await request({ type: 'current' });
           for (const id of docs.keys()) await flush(id);
         })();
+    });
+    const unwatch = window.loom?.onProjectChanged?.((event) => {
+      if (event.projectId !== project()?.id) return;
+      clearTimeout(timer);
+      const localSavePending = unsavedDocuments();
+      void pump().then(() => {
+        // External files should refresh an open project search. A save caused by
+        // this editor should not re-query the whole project on every keystroke.
+        if (!localSavePending && search.query().trim() && !search.composing()) void search.run();
+      });
     });
     let closing = false;
     const close = window.loom?.onCloseRequest(() => {
@@ -401,6 +515,8 @@ export function createProjectWorkspace(
           }
           clearTimeout(preferencesTimer);
           const preferencesResult = await persistPreferences();
+          // Keep the app open so the user can retry cosmetic state persistence;
+          // manuscript text has already been flushed above.
           if (project() && !preferencesResult?.ok) return;
           await queue;
           if ([...docs.values()].some((d) => d.dirty)) {
@@ -414,8 +530,13 @@ export function createProjectWorkspace(
       })();
     });
     onCleanup(() => {
-      clearInterval(interval);
+      clearTimeout(timer);
+      if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function')
+        window.removeEventListener('focus', refreshNow);
+      if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function')
+        document.removeEventListener('visibilitychange', refreshNow);
       unsubscribe?.();
+      unwatch?.();
       close?.();
     });
   });
@@ -432,6 +553,13 @@ export function createProjectWorkspace(
     project,
     active,
     tabs,
+    closeTab,
+    reload,
+    isDirty: (id: string) => {
+      dirtyVersion();
+      return !!docs.get(id)?.dirty;
+    },
+    anyDirty,
     file,
     live,
     version,
@@ -475,7 +603,10 @@ export function createProjectWorkspace(
       clearTimeout(preferencesTimer);
       const result = await persistPreferences();
       await queue;
-      return !project() || !!result?.ok;
+      if (project() && result && !result.ok)
+        report('Workspace state could not be saved; your paper is still safe.');
+      // Preferences are cosmetic and must never block navigation or closing.
+      return true;
     },
     research: async (command: ResearchCommand, isCurrent: () => boolean = () => true) => {
       if (!(await flushPending()) || !window.loom) return;

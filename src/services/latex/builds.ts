@@ -1,5 +1,5 @@
 import { promises as fs } from 'node:fs';
-import { basename, dirname, join, relative, sep } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   buildSettingsSchema,
@@ -12,8 +12,9 @@ import {
   type LatexValue,
 } from '../../contracts/latex';
 import { ProjectService } from '../project/projects';
-import { detectTools, runTool, latexEnvironment, type Tool } from './tools';
+import { boundedOutput, detectTools, runTool, latexEnvironment, type Tool } from './tools';
 import { compilerDiagnostics, mappedPath } from './diagnostics';
+import { hasUnreviewedSource } from '../../domain/projectState';
 
 export type BuildInput = Awaited<ReturnType<ProjectService['buildContext']>>;
 export type StoredBuild = { record: BuildRecord; paths: string[]; directory: string };
@@ -46,17 +47,17 @@ export class BuildService {
     return this.tools;
   }
   private session(projectId: string): Session {
-    this.projects.buildContext(projectId);
+    const context = this.projects.buildContext(projectId);
     let session = this.sessions.get(projectId);
     if (!session) {
-      let settings = this.projects.buildContext(projectId).settings ?? defaultBuildSettings;
+      let settings = context.settings ?? defaultBuildSettings;
       let saved: { current: BuildRecord | null; retained: StoredBuild | null } = {
         current: null,
         retained: null,
       };
       try {
         settings =
-          this.projects.buildContext(projectId).settings ??
+          context.settings ??
           buildSettingsSchema.parse(
             JSON.parse(this.projects.store.get(`build-settings:${projectId}`) ?? 'null'),
           );
@@ -89,8 +90,7 @@ export class BuildService {
       };
       this.sessions.set(projectId, session);
     }
-    const configured = this.projects.buildContext(projectId).settings;
-    if (configured) session.state.settings = configured;
+    if (context.settings) session.state.settings = context.settings;
     session.state.tools = this.tools.map(({ executable: _path, ...tool }) => tool);
     return session;
   }
@@ -156,33 +156,56 @@ export class BuildService {
     session.task = this.execute(session, record, clean, abort.signal)
       .catch((error: unknown) => {
         record.status = abort.signal.aborted ? 'cancelled' : 'failed';
-        record.log = (
-          record.log +
-          '\n' +
-          (error instanceof Error ? error.message : 'Build failed.')
-        ).slice(-140000);
+        record.log = boundedOutput(
+          record.log + '\n' + (error instanceof Error ? error.message : 'Build failed.'),
+        );
       })
-      .finally(async () => {
-        record.finishedAt = new Date().toISOString();
-        this.persist(session);
-        session.task = undefined;
-        session.abort = undefined;
-        const pending = session.pending;
-        session.pending = null;
-        session.state.queued = false;
-        // A project switch invalidates pending intent; it never builds the new project.
-        if (pending && this.projects.nativeLocation()?.projectId === projectId) {
+      .finally(() => {
+        let restarted = false;
+        try {
+          record.finishedAt = new Date().toISOString();
           try {
-            this.start(session, pending.clean);
-          } catch (error) {
-            session.state.current = {
-              ...record,
-              id: randomUUID(),
-              status: 'failed',
-              finishedAt: new Date().toISOString(),
-              log: error instanceof Error ? error.message : 'Queued build could not start.',
-            };
             this.persist(session);
+          } catch (error) {
+            record.status = 'failed';
+            record.log = boundedOutput(
+              `${record.log}\nBuild state could not be saved: ${
+                error instanceof Error ? error.message : 'storage error'
+              }`,
+            );
+          }
+          const pending = session.pending;
+          session.pending = null;
+          session.state.queued = false;
+          // Release the slot before admitting the queued build, otherwise start()
+          // would enqueue it again forever.
+          session.task = undefined;
+          session.abort = undefined;
+          // A project switch invalidates pending intent; it never builds the new project.
+          if (pending && this.projects.nativeLocation()?.projectId === projectId) {
+            try {
+              this.start(session, pending.clean);
+              restarted = true;
+            } catch (error) {
+              session.state.current = {
+                ...record,
+                id: randomUUID(),
+                status: 'failed',
+                finishedAt: new Date().toISOString(),
+                log: error instanceof Error ? error.message : 'Queued build could not start.',
+              };
+              try {
+                this.persist(session);
+              } catch {
+                /* The queue still clears below. */
+              }
+            }
+          }
+        } finally {
+          // Release the old slot, but never clear a newly started queued build.
+          if (!restarted) {
+            session.task = undefined;
+            session.abort = undefined;
           }
         }
       });
@@ -191,8 +214,9 @@ export class BuildService {
     return this.projects.run(async () => {
       await this.projects.command({ type: 'refresh' });
       const input = this.projects.buildContext(projectId);
-      if (input.snapshot.files.some((f) => !f.deleted && (f.conflict || !f.saved)))
+      if (input.snapshot.files.some(hasUnreviewedSource))
         throw new Error('Resolve external conflicts and save all source before compiling.');
+      await this.projects.checkpointHistory('build', 'Before build', true).catch(() => undefined);
       await fs.mkdir(directory, { recursive: true, mode: 0o700 });
       let total = 0;
       for (const file of input.files) {
@@ -204,13 +228,14 @@ export class BuildService {
           if ((await fs.lstat(path)).isSymbolicLink())
             throw new Error('A project path became a symbolic link. Refresh and retry.');
         }
-        const stat = await fs.stat(source);
-        total += stat.size;
+        const stat = await fs.stat(source, { bigint: true });
+        total += Number(stat.size);
         if (total > 128 * 1024 * 1024)
           throw new Error('Build snapshots support up to 128 MiB of project inputs.');
         const bytes = await fs.readFile(source);
+        // Must match ProjectService's bigint-derived stat revision exactly.
         const revision = file.revision?.startsWith('stat:')
-          ? `stat:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`
+          ? `stat:${stat.size}:${Number(stat.mtimeNs) / 1e6}:${Number(stat.ctimeNs) / 1e6}`
           : digest(bytes);
         if (revision !== file.revision)
           throw new Error('An input changed while preparing the build. Compile again.');
@@ -243,7 +268,8 @@ export class BuildService {
       if (input.settings) record.settings = { ...input.settings };
       record.root = input.files.find((f) => f.id === input.snapshot.rootId)?.path ?? record.root;
       const required = ['latexmk', record.settings.engine];
-      const text = input.files.map((f) => f.text ?? '').join('\n');
+      // Bibliography detection must ignore commented-out commands.
+      const text = input.files.map((f) => (f.text ?? '').replace(/(?<!\\)%[^\n]*/g, '')).join('\n');
       const biber =
         record.settings.bibliography === 'biber' ||
         (record.settings.bibliography === 'auto' &&
@@ -314,7 +340,7 @@ export class BuildService {
           signal,
           env: { ...latexEnvironment(), openin_any: 'p', openout_any: 'p', TEXMFOUTPUT: output },
           onOutput: (chunk) => {
-            record.log = (record.log + chunk.split(directory).join('[build]')).slice(-140000);
+            record.log = boundedOutput(record.log + chunk.split(directory).join('[build]'));
           },
         },
       );
@@ -345,16 +371,25 @@ export class BuildService {
       const parent = join(this.cache, record.projectId);
       const keep = new Set([record.id, session.retained?.record.id]);
       for (const entry of await fs.readdir(parent).catch(() => []))
-        if (!keep.has(entry)) await fs.rm(join(parent, entry), { recursive: true, force: true });
+        if (!keep.has(entry))
+          await fs.rm(join(parent, entry), { recursive: true, force: true }).catch(() => undefined);
       if (session.retained?.record.id !== record.id)
-        await fs.rm(directory, { recursive: true, force: true });
+        await fs.rm(directory, { recursive: true, force: true }).catch(() => undefined);
     }
   }
   private async validPdf(path: string) {
     try {
       const stat = await fs.stat(path);
       if (stat.size > 32 * 1024 * 1024) throw new Error('PDF exceeds the 32 MiB viewer limit.');
-      return (await fs.readFile(path)).subarray(0, 5).toString() === '%PDF-';
+      // Validate the header without loading the whole PDF into memory first.
+      const handle = await fs.open(path, 'r');
+      try {
+        const header = Buffer.alloc(5);
+        const { bytesRead } = await handle.read(header, 0, 5, 0);
+        return bytesRead === 5 && header.toString() === '%PDF-';
+      } finally {
+        await handle.close();
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
       throw error;

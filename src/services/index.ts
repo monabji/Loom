@@ -6,17 +6,58 @@ import { latexCommandSchema, latexResultSchema, type LatexValue } from '../contr
 import { BuildService } from './latex/builds';
 import { TexlabClient, projectStructure } from './latex/language';
 import { join } from 'node:path';
+import { appendFileSync } from 'node:fs';
 import { serviceRequestSchema } from '../contracts/desktop';
 import { projectCommandSchema } from '../contracts/project';
 import { ProjectService } from './project/projects';
 import { MetadataStore } from './project/store';
+import { HistoryStore } from './project/history';
+import { historyCommandSchema, historyResultSchema } from '../contracts/history';
 import { gitCommandSchema, gitResultSchema } from '../contracts/git';
 import { cloneRepository, GitService } from './git/service';
 import { sourceArchive, sourcePreflight } from './git/export';
 import { z } from 'zod';
+import { APP_VERSION } from '../version';
 const port = process.parentPort;
 if (!port) throw new Error('The Loom service requires a parent port.');
-const projects = new ProjectService(new MetadataStore(process.argv[2]));
+function recordServiceFailure(kind: string, value: unknown): void {
+  try {
+    const detail =
+      value instanceof Error ? value.stack || `${value.name}: ${value.message}` : String(value);
+    appendFileSync(
+      join(process.argv[2], 'loom-crash.log'),
+      `[${new Date().toISOString()}] service ${kind}\n${detail.slice(0, 20000)}\n\n`,
+      { mode: 0o600 },
+    );
+  } catch {
+    /* The service failure must remain the primary error. */
+  }
+}
+process.on('uncaughtException', (error) => {
+  recordServiceFailure('uncaughtException', error);
+  process.exit(1);
+});
+process.on('unhandledRejection', (reason) => {
+  recordServiceFailure('unhandledRejection', reason);
+});
+let historyStore: HistoryStore | undefined;
+try {
+  historyStore = new HistoryStore(join(process.argv[2], 'history'));
+} catch (error) {
+  recordServiceFailure('history-init', error);
+}
+const projects = new ProjectService(new MetadataStore(process.argv[2]), historyStore);
+process.on('exit', () => {
+  try {
+    historyStore?.close();
+  } catch {
+    /* Already closed. */
+  }
+});
+projects.onProjectChanged = () => {
+  const location = projects.nativeLocation();
+  if (location) port.postMessage({ type: 'project-changed', projectId: location.projectId });
+};
 const builds = new BuildService(projects, join(process.argv[2], 'builds'));
 const agents = new AgentService(projects, builds, process.argv[2]);
 const research = new ResearchService(projects, () => agents.active());
@@ -29,6 +70,9 @@ const agentReady = agents.initialize().then(
 const agentRequest = z
   .object({ type: z.literal('agent'), id: z.string(), command: agentCommandSchema })
   .strict();
+const historyRequest = z
+  .object({ type: z.literal('history'), id: z.string(), command: historyCommandSchema })
+  .strict();
 const language = new TexlabClient();
 const latexRequest = z
   .object({ type: z.literal('latex'), id: z.string(), command: latexCommandSchema })
@@ -37,7 +81,9 @@ const gitRequest = z
   .object({ type: z.literal('git'), id: z.string(), command: gitCommandSchema })
   .strict();
 let languageQueue: Promise<unknown> = Promise.resolve();
+let languageQueued = 0;
 let gitMutating = false;
+let agentAdmitting = false;
 let gitMutationBarrier: Promise<void> = Promise.resolve();
 let releaseGitMutation: (() => void) | undefined;
 
@@ -53,6 +99,14 @@ const native = z.union([
   z
     .object({
       type: z.literal('native-import-image'),
+      projectId: z.string().min(1),
+      source: z.string().min(1).max(4096),
+      path: z.string().min(1).max(1024),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('native-import-file'),
       projectId: z.string().min(1),
       source: z.string().min(1).max(4096),
       path: z.string().min(1).max(1024),
@@ -85,7 +139,7 @@ const request = z
 port.on('message', (event: { data: unknown }) => {
   const ping = serviceRequestSchema.safeParse(event.data);
   if (ping.success) {
-    port.postMessage({ type: 'pong', id: ping.data.id, pid: process.pid, version: '0.1.0' });
+    port.postMessage({ type: 'pong', id: ping.data.id, pid: process.pid, version: APP_VERSION });
     return;
   }
   const researchRequest = z
@@ -124,6 +178,10 @@ port.on('message', (event: { data: unknown }) => {
   }
   const agent = agentRequest.safeParse(event.data);
   if (agent.success) {
+    // Hold a synchronous admission lease for the whole send/review operation.
+    // changes.begin can spend seconds checkpointing before state.running is set.
+    const mutating = agent.data.command.type === 'send' || agent.data.command.type === 'review';
+    if (mutating) agentAdmitting = true;
     void agentReady
       .then((recoveryError) => {
         if (gitMutating)
@@ -153,6 +211,69 @@ port.on('message', (event: { data: unknown }) => {
             },
           },
         }),
+      )
+      .finally(() => {
+        if (mutating) agentAdmitting = false;
+      });
+    return;
+  }
+  const historyMessage = historyRequest.safeParse(event.data);
+  if (historyMessage.success) {
+    const { id, command } = historyMessage.data;
+    void projects
+      .run(async () => {
+        if (command.type === 'list')
+          return { kind: 'list' as const, checkpoints: projects.historyList(command.projectId) };
+        if (command.type === 'create')
+          return {
+            kind: 'created' as const,
+            checkpoint: await projects.checkpointHistory(
+              'manual',
+              command.label?.trim() || 'Manual checkpoint',
+              true,
+            ),
+          };
+        if (command.type === 'files') {
+          const checkpoint = projects.historyCheckpoint(command.projectId, command.checkpointId);
+          return {
+            kind: 'files' as const,
+            checkpoint,
+            files: projects.historyFiles(command.projectId, command.checkpointId),
+          };
+        }
+        if (command.type === 'diff')
+          return {
+            kind: 'diff' as const,
+            diff: await projects.historyDiff(command.projectId, command.checkpointId, command.path),
+          };
+        await projects.restoreCheckpoint(command.projectId, command.checkpointId);
+        return {
+          kind: 'restored' as const,
+          projectId: command.projectId,
+          checkpointId: command.checkpointId,
+        };
+      })
+      .then((value) =>
+        port.postMessage({
+          type: 'history-result',
+          id,
+          result: historyResultSchema.parse({ ok: true, value }),
+        }),
+      )
+      .catch((error) =>
+        port.postMessage({
+          type: 'history-result',
+          id,
+          result: {
+            ok: false,
+            error: {
+              code: 'HISTORY_ERROR',
+              message:
+                error instanceof Error ? error.message.slice(0, 2000) : 'Version history failed.',
+              retryable: true,
+            },
+          },
+        }),
       );
     return;
   }
@@ -161,11 +282,18 @@ port.on('message', (event: { data: unknown }) => {
     const { id, command } = latex.data;
     const execute = async () => {
       try {
-        // Check project identity through the serialized boundary, then release it.
-        const context = await projects.run(async () => {
-          await projects.current();
-          return projects.buildContext(command.projectId);
-        });
+        // Language requests need document text; status/build/cancel do not.
+        const context =
+          command.type === 'language' || command.type === 'structure'
+            ? await projects.run(async () => {
+                await projects.current();
+                return projects.buildContext(command.projectId);
+              })
+            : await projects.run(async () => {
+                await projects.current();
+                projects.assertProject(command.projectId);
+                return null;
+              });
         let value: LatexValue;
         if (command.type === 'status')
           value = { kind: 'state', state: await builds.status(command.projectId, command.detect) };
@@ -182,8 +310,8 @@ port.on('message', (event: { data: unknown }) => {
           value = await builds.pdf(command.projectId, command.buildId);
         else if (command.type === 'forward' || command.type === 'reverse')
           value = await builds.mapping(command);
-        else if (command.type === 'language') value = await language.execute(context, command);
-        else value = { kind: 'structure', items: projectStructure(context) };
+        else if (command.type === 'language') value = await language.execute(context!, command);
+        else value = { kind: 'structure', items: projectStructure(context!) };
         port.postMessage({
           type: 'latex-result',
           id,
@@ -205,7 +333,25 @@ port.on('message', (event: { data: unknown }) => {
       }
     };
     if (command.type === 'language') {
-      languageQueue = languageQueue.then(execute, execute);
+      if (languageQueued >= 8) {
+        port.postMessage({
+          type: 'latex-result',
+          id,
+          result: {
+            ok: false,
+            error: {
+              code: 'BUSY',
+              message: 'Language analysis is behind. Continue writing and it will catch up.',
+              retryable: true,
+            },
+          },
+        });
+        return;
+      }
+      languageQueued++;
+      languageQueue = languageQueue.then(execute, execute).finally(() => {
+        languageQueued--;
+      });
     } else void execute();
     return;
   }
@@ -219,7 +365,7 @@ port.on('message', (event: { data: unknown }) => {
       command.type === 'pull' ||
       command.type === 'branch' ||
       command.type === 'resolve';
-    if (fileMutation && (gitMutating || agents.active())) {
+    if (fileMutation && (gitMutating || agents.active() || agentAdmitting)) {
       port.postMessage({
         type: 'git-result',
         id,
@@ -375,6 +521,35 @@ port.on('message', (event: { data: unknown }) => {
   }
   const parsed = request.safeParse(event.data);
   if (!parsed.success) return;
+  if ((parsed.data.command as { type?: unknown } | null)?.type === 'library') {
+    // The library is independent of the open paper. Answer it before agent
+    // recovery or a full scan of the last project, so first paint is instant.
+    void (async () => {
+      try {
+        projectCommandSchema.parse(parsed.data.command);
+        port.postMessage({
+          type: 'project-result',
+          id: parsed.data.id,
+          result: { ok: true, value: null, library: await projects.library() },
+        });
+      } catch (error) {
+        port.postMessage({
+          type: 'project-result',
+          id: parsed.data.id,
+          result: {
+            ok: false,
+            error: {
+              code: 'PROJECT_ERROR',
+              message:
+                error instanceof Error ? error.message.slice(0, 500) : 'Project library failed.',
+              retryable: true,
+            },
+          },
+        });
+      }
+    })();
+    return;
+  }
   const clone = native.safeParse(parsed.data.command);
   if (clone.success && clone.data.type === 'native-git-clone') {
     const cloneRequest = clone.data;
@@ -457,7 +632,7 @@ port.on('message', (event: { data: unknown }) => {
           )
             throw new Error(recoveryError);
           if (
-            agents.active() &&
+            (agents.active() || agentAdmitting) &&
             [
               'native-open',
               'reopen',
@@ -468,6 +643,7 @@ port.on('message', (event: { data: unknown }) => {
               'native-main-folder',
               'import-image',
               'native-import-image',
+              'native-import-file',
               'rename',
               'delete',
               'restore',
@@ -476,15 +652,6 @@ port.on('message', (event: { data: unknown }) => {
             throw new Error(
               'Stop the current agent request before changing papers or moving files.',
             );
-          if (rawCommand.command?.type === 'library') {
-            projectCommandSchema.parse(parsed.data.command);
-            port.postMessage({
-              type: 'project-result',
-              id: parsed.data.id,
-              result: { ok: true, value: null, library: await projects.library() },
-            });
-            return;
-          }
           const previousProject = projects.nativeLocation()?.projectId;
           const n = native.safeParse(parsed.data.command);
           let value;
@@ -496,6 +663,8 @@ port.on('message', (event: { data: unknown }) => {
               throw new Error('Clone requests must use the native Git flow.');
             else if (c.type === 'native-import-image')
               value = await projects.importExternalImage(c.projectId, c.source, c.path);
+            else if (c.type === 'native-import-file')
+              value = await projects.importExternalFile(c.projectId, c.source, c.path);
             else if (c.type === 'native-main-folder')
               value = await projects.openMainFolder(c.projectId);
             else if (c.type === 'native-sample')
@@ -531,4 +700,4 @@ port.on('message', (event: { data: unknown }) => {
       }),
     );
 });
-port.postMessage({ type: 'ready', pid: process.pid, version: '0.1.0' });
+port.postMessage({ type: 'ready', pid: process.pid, version: APP_VERSION });

@@ -1,0 +1,207 @@
+.history-layout {
+  display: grid;
+  grid-template-columns: minmax(240px, 0.85fr) minmax(0, 1.6fr);
+  gap: 16px;
+  min-height: 420px;
+  max-height: min(68vh, 640px);
+}
+.history-timeline,
+.history-review {
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-control);
+  background: var(--surface-editor);
+}
+.history-timeline {
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+}
+.history-create {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.history-name {
+  min-width: 0;
+  flex: 1;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+}
+.history-create .secondary-button {
+  flex: none;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.history-list {
+  display: grid;
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.history-item {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.history-item:hover {
+  background: var(--surface-hover);
+}
+.history-item.selected {
+  border-color: color-mix(in srgb, var(--focus) 45%, transparent);
+  background: var(--surface-raised);
+}
+.history-item-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.history-item strong {
+  overflow: hidden;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history-kind {
+  flex: none;
+  color: var(--text-muted);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.history-item-meta {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history-review {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+.history-review-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.history-review-heading h3 {
+  margin: 0 0 3px;
+  font-size: 15px;
+}
+.history-review-heading p {
+  margin: 0;
+  font-size: 11px;
+}
+.history-restore-note {
+  margin: 0;
+  padding: 9px 10px;
+  border: 1px solid color-mix(in srgb, var(--error) 35%, var(--border-subtle));
+  border-radius: var(--radius-control);
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+.history-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-height: 94px;
+  overflow: auto;
+}
+.history-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 4px 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
+.history-file span {
+  overflow: hidden;
+  max-width: 220px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history-file small {
+  color: var(--text-muted);
+  opacity: 0.75;
+}
+.history-file.selected {
+  border-color: var(--focus);
+  color: var(--text-primary);
+}
+.history-review .git-diff-lines {
+  min-height: 0;
+  flex: 1;
+}
+@media (max-width: 760px) {
+  .history-layout {
+    grid-template-columns: 1fr;
+    max-height: 70vh;
+  }
+  .history-timeline {
+    max-height: 220px;
+  }
+}
+
+.history-layout,
+.history-timeline,
+.history-review,
+.history-files {
+  min-width: 0;
+}
+.history-review .git-diff-lines {
+  width: 100%;
+  min-width: 0;
+}
+
+.history-review {
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+.history-review-heading {
+  flex-wrap: wrap;
+}
+.history-review-heading > div {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+.history-review-heading > button {
+  flex: 0 0 auto;
+}
+.history-files {
+  width: 100%;
+  max-width: 100%;
+}
+.history-file {
+  min-width: 0;
+}
+.history-file span {
+  max-width: min(220px, 100%);
+}
