@@ -1,20 +1,26 @@
 import { promises as fs } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
+import { arch, platform, release } from 'node:os';
 import {
   buildSettingsSchema,
   buildStateSchema,
   defaultBuildSettings,
+  toolNames,
   type BuildRecord,
   type BuildSettings,
   type BuildState,
   type LatexCommand,
   type LatexValue,
 } from '../../contracts/latex';
+import { buildManifestSchema, type BuildManifest } from '../../contracts/manuscript';
 import { ProjectService } from '../project/projects';
 import { boundedOutput, detectTools, runTool, latexEnvironment, type Tool } from './tools';
 import { compilerDiagnostics, mappedPath } from './diagnostics';
 import { hasUnreviewedSource } from '../../domain/projectState';
+import { isSensitivePath } from '../../domain/sensitive';
+import { resolveRecipe } from '../../domain/recipes';
+import { APP_VERSION } from '../../version';
 
 export type BuildInput = Awaited<ReturnType<ProjectService['buildContext']>>;
 export type StoredBuild = { record: BuildRecord; paths: string[]; directory: string };
@@ -45,6 +51,13 @@ export class BuildService {
       }
     }
     return this.tools;
+  }
+  /** Read-only tool snapshot for manuscript services. */
+  tool(name: (typeof toolNames)[number]) {
+    return this.tools.find((tool) => tool.name === name);
+  }
+  toolsSnapshot() {
+    return this.tools.map(({ executable: _path, ...tool }) => tool);
   }
   private session(projectId: string): Session {
     const context = this.projects.buildContext(projectId);
@@ -100,8 +113,33 @@ export class BuildService {
       JSON.stringify({ current: session.state.current, retained: session.retained }),
     );
   }
+  private recipeFor(projectId: string, settings: BuildSettings) {
+    const context = this.projects.buildContext(projectId);
+    const root = context.snapshot.files.find(
+      (file) => file.id === context.snapshot.rootId && !file.deleted,
+    )?.path;
+    if (!root) throw new Error('Choose a root .tex document in Project settings before compiling.');
+    return resolveRecipe({
+      root,
+      files: context.files
+        .filter((file) => file.text !== null && file.diskKind === 'text')
+        .map((file) => ({ path: file.path, text: file.text! })),
+      settings: {
+        engine: settings.engine,
+        bibliography: settings.bibliography,
+        magic: settings.magic,
+      },
+    });
+  }
+  recipe(projectId: string) {
+    return this.recipeFor(projectId, this.session(projectId).state.settings);
+  }
   async status(projectId: string, detect = false): Promise<BuildState> {
     await this.detect(detect);
+    return this.statusSync(projectId);
+  }
+  /** Synchronous status for services that already hold the project queue. */
+  statusSync(projectId: string): BuildState {
     return structuredClone(this.session(projectId).state);
   }
   async settings(projectId: string, settings: BuildSettings): Promise<BuildState> {
@@ -135,11 +173,13 @@ export class BuildService {
       (f) => f.id === input.snapshot.rootId && !f.deleted,
     )?.path;
     if (!root) throw new Error('Choose a root .tex document in Project settings before compiling.');
+    const recipe = this.recipeFor(projectId, session.state.settings);
+    session.state.recipe = recipe;
     const record: BuildRecord = {
       id: randomUUID(),
       projectId,
       revision: input.snapshot.sourceRevision!,
-      root,
+      root: recipe.root,
       settings: { ...session.state.settings },
       status: 'running',
       startedAt: new Date().toISOString(),
@@ -220,6 +260,7 @@ export class BuildService {
       await fs.mkdir(directory, { recursive: true, mode: 0o700 });
       let total = 0;
       for (const file of input.files) {
+        if (isSensitivePath(file.path)) continue;
         const source = join(input.root, file.path);
         // Recheck every component: snapshots must never follow a newly introduced symlink.
         let path = input.root;
@@ -266,20 +307,34 @@ export class BuildService {
       if (signal.aborted) throw new Error('Build cancelled.');
       record.revision = input.snapshot.sourceRevision!;
       if (input.settings) record.settings = { ...input.settings };
-      record.root = input.files.find((f) => f.id === input.snapshot.rootId)?.path ?? record.root;
-      const required = ['latexmk', record.settings.engine];
+      const selectedRoot =
+        input.files.find((f) => f.id === input.snapshot.rootId)?.path ?? record.root;
+      const recipe = resolveRecipe({
+        root: selectedRoot,
+        files: input.files
+          .filter((file) => file.text !== null && file.diskKind === 'text')
+          .map((file) => ({ path: file.path, text: file.text! })),
+        settings: {
+          engine: record.settings.engine,
+          bibliography: record.settings.bibliography,
+          magic: record.settings.magic,
+        },
+      });
+      record.root = recipe.root;
+      session.state.recipe = recipe;
+      const required = ['latexmk', recipe.engine];
       // Bibliography detection must ignore commented-out commands.
       const text = input.files.map((f) => (f.text ?? '').replace(/(?<!\\)%[^\n]*/g, '')).join('\n');
       const biber =
-        record.settings.bibliography === 'biber' ||
-        (record.settings.bibliography === 'auto' &&
+        recipe.bibliography === 'biber' ||
+        (recipe.bibliography === 'auto' &&
           /\\(?:usepackage(?:\[[^\]]*\])?\{biblatex\}|addbibresource\b)/.test(text) &&
           !/backend\s*=\s*bibtex/.test(text));
       const bibtex =
-        record.settings.bibliography === 'bibtex' ||
-        (record.settings.bibliography === 'auto' && /\\bibliography\b/.test(text));
+        recipe.bibliography === 'bibtex' ||
+        (recipe.bibliography === 'auto' && /\\bibliography\b/.test(text));
       if (
-        record.settings.bibliography === 'bibtex' &&
+        recipe.bibliography === 'bibtex' &&
         /\\(?:addbibresource|usepackage(?:\[[^\]]*\])?\{biblatex\})/.test(text) &&
         !/backend\s*=\s*bibtex/.test(text)
       )
@@ -287,14 +342,14 @@ export class BuildService {
           'This project uses biblatex with Biber. Select Biber or set backend=bibtex in the source.',
         );
       if (
-        record.settings.bibliography === 'biber' &&
+        recipe.bibliography === 'biber' &&
         /\\bibliography\b/.test(text) &&
         !/\\addbibresource\b|\\usepackage(?:\[[^\]]*\])?\{biblatex\}/.test(text)
       )
         throw new Error(
           'This project uses traditional BibTeX. Select BibTeX or configure biblatex with Biber in the source.',
         );
-      if (record.settings.bibliography === 'biber' && /backend\s*=\s*bibtex/.test(text))
+      if (recipe.bibliography === 'biber' && /backend\s*=\s*bibtex/.test(text))
         throw new Error(
           'This project configures backend=bibtex. Select BibTeX or change the source backend to Biber.',
         );
@@ -314,9 +369,9 @@ export class BuildService {
       await fs.mkdir(output, { recursive: true });
       const args = [
         '-norc',
-        record.settings.engine === 'pdflatex'
+        recipe.engine === 'pdflatex'
           ? '-pdf'
-          : record.settings.engine === 'xelatex'
+          : recipe.engine === 'xelatex'
             ? '-xelatex'
             : '-lualatex',
         '-no-shell-escape',
@@ -325,19 +380,24 @@ export class BuildService {
         '-synctex=1',
         '-outdir=' + output,
       ];
-      if (record.settings.bibliography === 'none') args.push('-bibtex-');
-      else if (record.settings.bibliography === 'auto') args.push('-bibtex-cond');
+      // latexmk -d prints a DRAFT banner and keeps the normal PDF pipeline.
+      if (record.settings.draft) args.push('-d');
+      if (recipe.bibliography === 'none') args.push('-bibtex-');
+      else if (recipe.bibliography === 'auto') args.push('-bibtex-cond');
       else args.push('-bibtex');
+      for (const option of recipe.options) args.push(option);
       if (clean) args.push('-gg');
       // Prefix ./ prevents a filename beginning with '-' from becoming an option.
       args.push('./' + record.root);
-      record.log += `Snapshot ${record.revision.slice(0, 12)} · ${record.settings.engine} · ${biber ? 'Biber' : bibtex ? 'BibTeX' : 'automatic bibliography'}\n`;
+      record.log += `Snapshot ${record.revision.slice(0, 12)} · ${recipe.engine} · ${biber ? 'Biber' : bibtex ? 'BibTeX' : 'automatic bibliography'}${recipe.magic ? ' · magic comments' : ''}${record.settings.draft ? ' · draft' : ''}\n`;
+      for (const note of recipe.notes) record.log += `Recipe: ${note}\n`;
       const result = await runTool(
         this.tools.find((t) => t.name === 'latexmk')!.executable!,
         args,
         {
           cwd: source,
           signal,
+          timeoutMs: 0,
           env: { ...latexEnvironment(), openin_any: 'p', openout_any: 'p', TEXMFOUTPUT: output },
           onOutput: (chunk) => {
             record.log = boundedOutput(record.log + chunk.split(directory).join('[build]'));
@@ -349,6 +409,7 @@ export class BuildService {
         source,
         input.files.map((f) => f.path),
       );
+      record.manifest = await this.manifest(record, input, source, recipe, result.output);
       if (signal.aborted) {
         record.status = 'cancelled';
         return;
@@ -394,6 +455,70 @@ export class BuildService {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false;
       throw error;
     }
+  }
+  private texDistribution(versions: string[]): string | null {
+    const joined = versions.join('\n');
+    const texLive = /TeX Live\s+(\d{4})/i.exec(joined);
+    if (texLive) return `TeX Live ${texLive[1]}`;
+    const miktex = /MiKTeX\s+([\d.]+)/i.exec(joined);
+    if (miktex) return `MiKTeX ${miktex[1]}`;
+    const mac = /MacTeX\s+(\d{4})/i.exec(joined);
+    if (mac) return `MacTeX ${mac[1]}`;
+    return null;
+  }
+  private async manifest(
+    record: BuildRecord,
+    input: BuildInput,
+    source: string,
+    recipe: ReturnType<typeof resolveRecipe>,
+    log: string,
+  ): Promise<BuildManifest> {
+    const packages: BuildManifest['packages'] = [];
+    const seen = new Set<string>();
+    for (const match of log.matchAll(/^(?:Package|Document Class):\s+(\S+)\s+(.+?)\s*$/gm)) {
+      const name = match[1]!;
+      const version = match[2]!.replace(/\s+/g, ' ').trim().slice(0, 200);
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      packages.push({ name: name.slice(0, 200), version: version || 'unknown' });
+      if (packages.length >= 2000) break;
+    }
+    const files: BuildManifest['files'] = [];
+    for (const file of input.files) {
+      if (isSensitivePath(file.path)) continue;
+      try {
+        const bytes = await fs.readFile(join(source, file.path));
+        files.push({
+          path: file.path,
+          bytes: bytes.byteLength,
+          sha256: createHash('sha256').update(bytes).digest('hex'),
+        });
+      } catch {
+        /* A file removed during the build is already reported by the build result. */
+      }
+      if (files.length >= 2000) break;
+    }
+    const versions = this.tools.filter((tool) => tool.available).map((tool) => tool.version);
+    return buildManifestSchema.parse({
+      version: 1,
+      loom: APP_VERSION,
+      createdAt: new Date().toISOString(),
+      platform: `${platform()} ${release()}`.slice(0, 80),
+      arch: arch().slice(0, 40),
+      engine: recipe.engine,
+      bibliography: recipe.bibliography,
+      root: record.root,
+      sourceRevision: record.revision,
+      tools: this.tools
+        .filter((tool) => tool.available)
+        .map((tool) => ({
+          name: tool.name.slice(0, 40),
+          version: tool.version.slice(0, 500),
+        })),
+      packages,
+      distribution: this.texDistribution(versions),
+      files,
+    });
   }
   artifact(projectId: string, buildId: string) {
     const stored = this.session(projectId).retained;

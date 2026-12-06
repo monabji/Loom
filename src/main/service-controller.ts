@@ -4,6 +4,7 @@ import type { LatexCommand, LatexResult } from '../contracts/latex';
 import type { ProjectResult } from '../contracts/project';
 import type { GitCommand, GitResult } from '../contracts/git';
 import type { HistoryCommand, HistoryResult } from '../contracts/history';
+import type { ManuscriptCommand, ManuscriptResult } from '../contracts/manuscript';
 import { APP_VERSION } from '../version';
 import {
   failure,
@@ -58,6 +59,10 @@ export class ServiceController {
   private historyPending = new Map<
     string,
     { resolve: (result: HistoryResult) => void; timer: ReturnType<typeof setTimeout> }
+  >();
+  private manuscriptPending = new Map<
+    string,
+    { resolve: (result: ManuscriptResult) => void; timer: ReturnType<typeof setTimeout> }
   >();
   private gitMutationsPending = 0;
   private pending = new Map<string, Pending>();
@@ -159,6 +164,11 @@ export class ServiceController {
       p.resolve(result);
     }
     this.historyPending.clear();
+    for (const p of this.manuscriptPending.values()) {
+      clearTimeout(p.timer);
+      p.resolve(result);
+    }
+    this.manuscriptPending.clear();
     if (!result.ok) this.publish(result.error);
     return result;
   }
@@ -215,6 +225,15 @@ export class ServiceController {
           if (pending) {
             clearTimeout(pending.timer);
             this.historyPending.delete(data.id);
+            pending.resolve(data.result);
+          }
+          return;
+        }
+        if (data.type === 'manuscript-result') {
+          const pending = this.manuscriptPending.get(data.id);
+          if (pending) {
+            clearTimeout(pending.timer);
+            this.manuscriptPending.delete(data.id);
             pending.resolve(data.result);
           }
           return;
@@ -412,6 +431,36 @@ export class ServiceController {
       }
     });
   }
+  async manuscript(command: ManuscriptCommand): Promise<ManuscriptResult> {
+    const ready = await this.start();
+    if (!ready.ok) return ready;
+    if (this.manuscriptPending.size >= 8)
+      return {
+        ok: false,
+        error: { code: 'BUSY', message: 'Too many manuscript requests.', retryable: true },
+      };
+    const id = `${this.generation}:manuscript:${++this.nextId}`;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.manuscriptPending.delete(id);
+        resolve({
+          ok: false,
+          error: {
+            code: 'TIMEOUT',
+            message: 'The manuscript analysis timed out. Retry with a smaller selection.',
+            retryable: true,
+          },
+        });
+      }, 120_000);
+      this.manuscriptPending.set(id, { resolve, timer });
+      try {
+        this.transport!.postMessage({ type: 'manuscript', id, command });
+      } catch {
+        this.unavailable('SERVICE_UNAVAILABLE', 'Manuscript tools are unavailable.');
+      }
+    });
+  }
+
   async history(command: HistoryCommand): Promise<HistoryResult> {
     const ready = await this.start();
     if (!ready.ok) return ready;

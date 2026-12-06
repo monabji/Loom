@@ -1680,6 +1680,12 @@ export class ProjectService {
     this.historyCheckpoint(projectId, checkpointId);
     return this.history!.files(checkpointId).filter((file) => !isSensitivePath(file.path));
   }
+  /** Read a verified checkpoint blob for an explicit export. */
+  async historyBlob(hash: string): Promise<Buffer> {
+    if (!this.history) throw new Error('Version history is unavailable.');
+    if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error('Invalid checkpoint content hash.');
+    return this.history.readBlob(hash);
+  }
 
   async historyDiff(projectId: string, checkpointId: string, path: string): Promise<HistoryDiff> {
     this.assertProject(projectId);

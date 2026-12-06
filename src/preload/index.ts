@@ -23,6 +23,16 @@ import {
   type HistoryResult,
 } from '../contracts/history';
 import {
+  manuscriptCommandSchema,
+  manuscriptExportRequestSchema,
+  manuscriptExportResultSchema,
+  manuscriptResultSchema,
+  type ManuscriptCommand,
+  type ManuscriptExportRequest,
+  type ManuscriptExportResult,
+  type ManuscriptResult,
+} from '../contracts/manuscript';
+import {
   updateCommandSchema,
   updateResultSchema,
   type UpdateCommand,
@@ -218,6 +228,69 @@ const desktop: LoomDesktop = {
           retryable: true,
         },
       };
+    }
+  },
+  manuscript: async (command: ManuscriptCommand): Promise<ManuscriptResult> => {
+    const input = manuscriptCommandSchema.safeParse(command);
+    if (!input.success)
+      return {
+        ok: false,
+        error: {
+          code: 'INVALID_REQUEST',
+          message: 'Invalid manuscript request.',
+          retryable: false,
+        },
+      };
+    try {
+      return manuscriptResultSchema.parse(
+        await ipcRenderer.invoke(channels.manuscript, input.data),
+      );
+    } catch {
+      return {
+        ok: false,
+        error: {
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'Manuscript tools are unavailable. Reopen the project and retry.',
+          retryable: true,
+        },
+      };
+    }
+  },
+  exportManuscript: async (request: ManuscriptExportRequest): Promise<ManuscriptExportResult> => {
+    const input = manuscriptExportRequestSchema.safeParse(request);
+    if (!input.success)
+      return {
+        ok: false,
+        error: {
+          code: 'INVALID_REQUEST',
+          message: 'Invalid manuscript export.',
+          retryable: false,
+        },
+      };
+    try {
+      return manuscriptExportResultSchema.parse(
+        await ipcRenderer.invoke(channels.manuscriptExport, input.data),
+      );
+    } catch {
+      return {
+        ok: false,
+        error: {
+          code: 'SERVICE_UNAVAILABLE',
+          message: 'The manuscript export was interrupted. Choose a destination and retry.',
+          retryable: true,
+        },
+      };
+    }
+  },
+  chooseTemplate: async (templateId: string) => {
+    if (typeof templateId !== 'string' || !/^[a-z0-9-]{1,80}$/.test(templateId))
+      return failure('INVALID_REQUEST', 'Invalid template.', false);
+    try {
+      return projectResultSchema.parse(
+        await ipcRenderer.invoke(channels.manuscriptTemplate, templateId),
+      );
+    } catch {
+      return failure('SERVICE_UNAVAILABLE', 'Template creation was interrupted. Retry.', true);
     }
   },
   update: async (command: UpdateCommand): Promise<UpdateResult> => {

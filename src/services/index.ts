@@ -1,5 +1,7 @@
 import { researchCommandSchema, researchResultSchema } from '../contracts/research';
 import { ResearchService } from './research/service';
+import { ManuscriptService } from './manuscript/service';
+import { manuscriptCommandSchema, manuscriptResultSchema } from '../contracts/manuscript';
 import { agentCommandSchema, agentResultSchema } from '../contracts/agent';
 import { AgentService } from './agents/service';
 import { latexCommandSchema, latexResultSchema, type LatexValue } from '../contracts/latex';
@@ -64,6 +66,7 @@ agents.onInterrupted = (projectId) => {
   port.postMessage({ type: 'agent-interrupted', projectId });
 };
 const research = new ResearchService(projects, () => agents.active());
+const manuscript = new ManuscriptService(projects, builds, projects.store);
 // Restore unresolved activity before a native project switch can escape its guard.
 const agentReady = agents.initialize().then(
   () => null,
@@ -79,6 +82,9 @@ const historyRequest = z
 const language = new TexlabClient();
 const latexRequest = z
   .object({ type: z.literal('latex'), id: z.string(), command: latexCommandSchema })
+  .strict();
+const manuscriptRequest = z
+  .object({ type: z.literal('manuscript'), id: z.string(), command: manuscriptCommandSchema })
   .strict();
 const gitRequest = z
   .object({ type: z.literal('git'), id: z.string(), command: gitCommandSchema })
@@ -172,6 +178,51 @@ port.on('message', (event: { data: unknown }) => {
             error: {
               code: 'RESEARCH_ERROR',
               message: error instanceof Error ? error.message : 'Reference operation failed.',
+              retryable: true,
+            },
+          },
+        }),
+      );
+    return;
+  }
+  const manuscriptMessage = manuscriptRequest.safeParse(event.data);
+  if (manuscriptMessage.success) {
+    const { id, command } = manuscriptMessage.data;
+    const writing =
+      command.type === 'create-template' ||
+      command.type === 'apply-review' ||
+      command.type === 'review-save' ||
+      command.type === 'review-delete';
+    void (writing ? agentReady : Promise.resolve(null))
+      .then((recoveryError) => {
+        if (writing && recoveryError) throw new Error(recoveryError);
+        if (writing && (gitMutating || agentAdmitting || agents.active()))
+          throw new Error('Stop the active agent or Git operation before changing this paper.');
+        return manuscript.command(command);
+      })
+      .then((value) => {
+        if (command.type === 'create-template') {
+          const location = projects.nativeLocation();
+          if (location) port.postMessage({ type: 'project-context', ...location });
+        }
+        port.postMessage({
+          type: 'manuscript-result',
+          id,
+          result: manuscriptResultSchema.parse({ ok: true, value }),
+        });
+      })
+      .catch((error) =>
+        port.postMessage({
+          type: 'manuscript-result',
+          id,
+          result: {
+            ok: false,
+            error: {
+              code: 'MANUSCRIPT_ERROR',
+              message:
+                error instanceof Error
+                  ? error.message.slice(0, 2000)
+                  : 'Manuscript operation failed.',
               retryable: true,
             },
           },
@@ -294,7 +345,7 @@ port.on('message', (event: { data: unknown }) => {
       try {
         // Language requests need document text; status/build/cancel do not.
         const context =
-          command.type === 'language' || command.type === 'structure'
+          command.type === 'language' || command.type === 'structure' || command.type === 'recipe'
             ? await projects.run(async () => {
                 await projects.current();
                 return projects.buildContext(command.projectId);
@@ -321,6 +372,8 @@ port.on('message', (event: { data: unknown }) => {
         else if (command.type === 'forward' || command.type === 'reverse')
           value = await builds.mapping(command);
         else if (command.type === 'language') value = await language.execute(context!, command);
+        else if (command.type === 'recipe')
+          value = { kind: 'recipe', recipe: builds.recipe(command.projectId) };
         else value = { kind: 'structure', items: projectStructure(context!) };
         port.postMessage({
           type: 'latex-result',
