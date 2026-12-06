@@ -1,7 +1,7 @@
 import { chromiumSandbox } from './helpers/sandbox';
 import { resumeFromLibrary } from './helpers/project-library';
 import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
-import { mkdtemp, mkdir, rm, writeFile, readFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile, readFile, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 
@@ -122,14 +122,17 @@ test('real isolated Electron boundary and a restartable utility process', async 
       'chooseAttachments',
       'chooseFile',
       'chooseProject',
+      'chooseTemplate',
       'cloneGit',
       'completeClose',
+      'exportManuscript',
       'exportPdf',
       'exportSource',
       'getStatus',
       'git',
       'history',
       'latex',
+      'manuscript',
       'onAgentInterrupted',
       'onCloseRequest',
       'onProjectChanged',
@@ -1318,4 +1321,83 @@ test('version history and the update/about center work through the real IPC brid
   const about = page.getByRole('dialog', { name: 'About Loom' });
   await expect(about).toBeVisible();
   await expect(about).toContainText('GPL-3.0-or-later');
+});
+
+test('manuscript studio exposes local quality, templates and privacy', async () => {
+  await openSyntheticProject();
+  await page.keyboard.press('Control+Shift+M');
+  const studio = page.getByRole('dialog', { name: 'Manuscript studio' });
+  await expect(studio).toBeVisible();
+  await expect(studio.getByRole('tab', { name: 'Overview' })).toHaveAttribute(
+    'aria-selected',
+    'true',
+  );
+  await expect(studio).toContainText('Words');
+  await expect(studio).toContainText('No account, timer or quota');
+
+  await studio.getByRole('tab', { name: 'Quality' }).click();
+  await studio.getByRole('button', { name: 'Check this file', exact: true }).click();
+  await expect(studio.locator('.studio-progress')).toBeHidden({ timeout: 20_000 });
+  await expect(studio.locator('.studio-issues, .studio-success')).toBeVisible();
+  await expect(studio.locator('.studio-alert')).toHaveCount(0);
+
+  await studio.getByRole('tab', { name: 'Templates' }).click();
+  await expect(studio.getByRole('heading', { name: 'IEEE conference' })).toBeVisible();
+  await expect(studio.getByText('Accessible article (PDF/UA-2)')).toBeVisible();
+
+  await studio.getByRole('tab', { name: 'Privacy' }).click();
+  await expect(studio.getByText('0 telemetry endpoints')).toBeVisible();
+  await expect(studio.getByRole('button', { name: 'Export portable archive' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(studio).not.toBeVisible();
+});
+
+test('native template creation writes a real project through the service bridge', async () => {
+  await openSyntheticProject();
+  const destination = join(userData, 'template-project');
+  await desktop.evaluate(({ dialog }, selected) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: selected });
+  }, destination);
+  const created = await page.evaluate(() => window.loom!.chooseTemplate('article'));
+  expect(created.ok).toBe(true);
+  if (!created.ok || !created.value) throw new Error('template project missing');
+  expect(created.value.files.some((file) => file.path === 'main.tex')).toBe(true);
+  expect(created.value.files.some((file) => file.path === 'sections/introduction.tex')).toBe(true);
+  expect(created.value.files.some((file) => file.path === 'loom.build.json')).toBe(true);
+});
+
+test('portable archive and build manifest export through the native save dialog', async () => {
+  await openSyntheticProject();
+  const projectId = await page.evaluate(async () => {
+    const current = await window.loom!.project({ type: 'current' });
+    return current.ok && current.value ? current.value.id : '';
+  });
+  expect(projectId).not.toBe('');
+  const safePath = join(userData, 'portable.zip');
+  let target = safePath;
+  await desktop.evaluate(({ dialog }, selected) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: selected });
+  }, target);
+  const portable = await page.evaluate(
+    (id) => window.loom!.exportManuscript({ kind: 'portable', projectId: id }),
+    projectId,
+  );
+  expect(portable.ok && !portable.value.cancelled).toBe(true);
+  expect((await stat(safePath)).size).toBeGreaterThan(100);
+
+  target = join(userData, 'manifest.json');
+  await desktop.evaluate(({ dialog }, selected) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath: selected });
+  }, target);
+  const manifest = await page.evaluate(
+    (id) => window.loom!.exportManuscript({ kind: 'manifest', projectId: id }),
+    projectId,
+  );
+  expect(manifest.ok && !manifest.value.cancelled).toBe(true);
+  const parsed = JSON.parse(await readFile(target, 'utf8')) as {
+    version: number;
+    files: unknown[];
+  };
+  expect(parsed.version).toBe(1);
+  expect(parsed.files.length).toBeGreaterThan(0);
 });

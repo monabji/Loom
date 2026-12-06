@@ -1,0 +1,245 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { unzipSync } from 'fflate';
+import { parseHunks, revertHunks } from '../src/renderer/manuscript/diff';
+import { ProjectService } from '../src/services/project/projects';
+import { MetadataStore } from '../src/services/project/store';
+import { HistoryStore } from '../src/services/project/history';
+import { BuildService } from '../src/services/latex/builds';
+import { ManuscriptService } from '../src/services/manuscript/service';
+
+let directory: string;
+let store: MetadataStore;
+let history: HistoryStore;
+let projects: ProjectService;
+let builds: BuildService;
+let service: ManuscriptService;
+let root: string;
+
+beforeEach(async () => {
+  directory = await mkdtemp(join(tmpdir(), 'loom-workflow-'));
+  root = join(directory, 'paper');
+  await mkdir(root);
+  await writeFile(
+    join(root, 'main.tex'),
+    '\\documentclass{article}\n\\begin{document}\nHello world. \\cite{example}\n\\end{document}\n',
+  );
+  await writeFile(
+    join(root, 'references.bib'),
+    '@article{example, author={Ada Example}, title={A Study}, journal={Journal}, year={2026}, doi={10.1000/example}}\n',
+  );
+  store = new MetadataStore(join(directory, 'data'));
+  history = new HistoryStore(join(directory, 'history'));
+  projects = new ProjectService(store, history);
+  await projects.open(root);
+  builds = new BuildService(projects, join(directory, 'cache'));
+  service = new ManuscriptService(projects, builds, store);
+});
+afterEach(async () => {
+  builds.dispose();
+  store.close();
+  history.close();
+  await rm(directory, { recursive: true, force: true });
+});
+
+describe('manuscript workflow', () => {
+  it('parses and reverts only the selected diff hunks', () => {
+    const patch = [
+      '--- a/paper.tex',
+      '+++ b/paper.tex',
+      '@@ -1,3 +1,3 @@',
+      ' First line.',
+      '-Old second line.',
+      '+New second line.',
+      ' Third line.',
+      '@@ -10,2 +10,2 @@',
+      ' Later context.',
+      '-Old ending.',
+      '+New ending.',
+    ].join('\n');
+    const hunks = parseHunks(patch);
+    expect(hunks).toHaveLength(2);
+    const current = [
+      'First line.',
+      'New second line.',
+      'Third line.',
+      ...Array.from({ length: 6 }, () => 'filler'),
+      'Later context.',
+      'New ending.',
+    ].join('\n');
+    const reverted = revertHunks(current, patch, [0]);
+    expect(reverted.changed).toBe(1);
+    expect(reverted.text).toContain('Old second line.');
+    expect(reverted.text).toContain('New ending.');
+    expect(() => revertHunks('changed\ntext', patch, [0])).toThrow(
+      /changed after the diff was prepared/i,
+    );
+  });
+
+  it('previews a venue switch and checks template compliance', async () => {
+    const id = projects.snapshot().id;
+    const preview = await service.command({
+      type: 'venue-preview',
+      projectId: id,
+      templateId: 'ieee-conference',
+    });
+    expect(preview.kind).toBe('venue');
+    if (preview.kind !== 'venue') return;
+    expect(preview.next).toContain('IEEEtran');
+    expect(preview.next).toContain('Hello world.');
+    const check = await service.command({
+      type: 'template-check',
+      projectId: id,
+      templateId: 'article',
+    });
+    expect(check.kind).toBe('template-check');
+    if (check.kind !== 'template-check') return;
+    expect(check.checks.some((entry) => entry.id === 'title-author')).toBe(true);
+  });
+
+  it('returns current revision text and applies a safe hunk result', async () => {
+    const id = projects.snapshot().id;
+    const text = await service.command({
+      type: 'revision-text',
+      projectId: id,
+      path: 'main.tex',
+    });
+    expect(text.kind).toBe('revision-text');
+    if (text.kind !== 'revision-text') return;
+    expect(text.text).toContain('Hello world.');
+    await service.command({
+      type: 'apply-review',
+      projectId: id,
+      path: 'main.tex',
+      expectedText: text.text,
+      nextText: text.text.replace('Hello world.', 'Hello revised world.'),
+    });
+    await projects.refresh();
+    const refreshed = await projects.buildContext(id);
+    expect(refreshed.files.find((file) => file.path === 'main.tex')?.text).toContain(
+      'Hello revised world.',
+    );
+    await expect(
+      service.command({
+        type: 'apply-review',
+        projectId: id,
+        path: 'main.tex',
+        expectedText: text.text,
+        nextText: 'stale',
+      }),
+    ).rejects.toThrow(/changed after the preview/i);
+  });
+
+  it('looks up Crossref metadata with a deterministic fake fetcher', async () => {
+    const id = projects.snapshot().id;
+    let requested = '';
+    const fetcher = (async (url: string) => {
+      requested = url;
+      return {
+        ok: true,
+        json: async () => ({
+          message: {
+            items: [
+              {
+                DOI: '10.1000/example.2026',
+                title: ['A Lookup Result'],
+                author: [{ given: 'Ada', family: 'Example' }],
+                issued: { 'date-parts': [[2026]] },
+                'container-title': ['Journal of Tests'],
+                type: 'journal-article',
+              },
+            ],
+          },
+        }),
+      } as Response;
+    }) as typeof fetch;
+    const lookupService = new ManuscriptService(projects, builds, store, fetcher);
+    const result = await lookupService.command({
+      type: 'lookup',
+      projectId: id,
+      provider: 'crossref',
+      query: 'A Lookup Result',
+    });
+    expect(result.kind).toBe('lookup');
+    if (result.kind !== 'lookup') return;
+    expect(requested).toContain('api.crossref.org');
+    expect(result.records[0]?.title).toBe('A Lookup Result');
+    expect(result.records[0]?.bibtex).toContain('@article');
+    expect(result.destination).toBe('api.crossref.org');
+  });
+
+  it('looks up local Better BibTeX items', async () => {
+    const id = projects.snapshot().id;
+    const fetcher = (async (url: string, init?: RequestInit) => {
+      expect(url).toBe('http://127.0.0.1:23119/better-bibtex/json-rpc');
+      expect(JSON.parse(String(init?.body)).method).toBe('item.search');
+      return {
+        ok: true,
+        json: async () => ({
+          result: [
+            {
+              citekey: 'ada2026Example',
+              title: 'A Better BibTeX Item',
+              creators: [{ firstName: 'Ada', lastName: 'Example' }],
+              date: '2026',
+              DOI: '10.1000/bbt',
+              itemType: 'journalArticle',
+              publicationTitle: 'Journal of Local Libraries',
+            },
+          ],
+        }),
+      } as Response;
+    }) as typeof fetch;
+    const bbtService = new ManuscriptService(projects, builds, store, fetcher);
+    const result = await bbtService.command({
+      type: 'lookup',
+      projectId: id,
+      provider: 'betterbibtex',
+      query: 'Better BibTeX Item',
+    });
+    expect(result.kind).toBe('lookup');
+    if (result.kind !== 'lookup') return;
+    expect(result.records[0]?.key).toBe('ada2026Example');
+    expect(result.records[0]?.bibtex).toContain('@article{ada2026Example');
+    expect(result.destination).toContain('127.0.0.1');
+  });
+
+  it('exports a portable archive with checkpoints, review comments and manifest', async () => {
+    const id = projects.snapshot().id;
+    await projects.checkpointHistory('manual', 'Before portable', true);
+    const now = new Date().toISOString();
+    await service.command({
+      type: 'review-save',
+      projectId: id,
+      comment: {
+        id: 'portable-comment',
+        page: null,
+        x: null,
+        y: null,
+        path: 'main.tex',
+        line: 2,
+        quote: '',
+        body: 'Check this sentence.',
+        author: 'Reviewer',
+        createdAt: now,
+        updatedAt: now,
+        resolved: false,
+        severity: 'note',
+      },
+    });
+    const result = await service.command({ type: 'portable', projectId: id });
+    expect(result.kind).toBe('portable-archive');
+    if (result.kind !== 'portable-archive') return;
+    const files = unzipSync(result.bytes);
+    expect(files['paper/main.tex']).toBeTruthy();
+    expect(files['.loom/review.json']).toBeTruthy();
+    expect(files['.loom/checkpoints.json']).toBeTruthy();
+    expect(files['.loom/manifest.json']).toBeTruthy();
+    expect(files['EXIT.md']).toBeTruthy();
+    expect(result.checkpoints).toBeGreaterThan(0);
+    const review = JSON.parse(Buffer.from(files['.loom/review.json']!).toString('utf8'));
+    expect(review.comments[0].body).toBe('Check this sentence.');
+  });
+});
