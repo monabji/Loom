@@ -38,6 +38,9 @@ beforeEach(async () => {
   service = new ManuscriptService(projects, builds, store);
 });
 afterEach(async () => {
+  // Opening a project schedules its initial checkpoint asynchronously. Drain the
+  // history queue before closing SQLite or removing the temporary directory.
+  await projects.checkpointHistory('manual', 'Test teardown', true).catch(() => undefined);
   builds.dispose();
   store.close();
   history.close();
