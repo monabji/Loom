@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-<p align="center">A LaTeX research workspace with agents, references, PDF preview and Git.</p>
+<p align="center">A LaTeX research workspace with agents, references, PDF preview and Git..</p>
 
 ![Loom workspace showing TikZ source, a compiled PDF with a diagram, formula, line chart, heatmap and bar chart, and the assistant composer](docs/assets/workspace.png)
 
