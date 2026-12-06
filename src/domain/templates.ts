@@ -374,8 +374,7 @@ function thesisMemoir(): TemplateFile[] {
       ...main,
       text: main.text
         .replace('\\documentclass[12pt,oneside]{report}', '\\documentclass[12pt,oneside]{memoir}')
-        .replace('\\tableofcontents', '\\tableofcontents*')
-        .replace('\\include{chapters/', '\\include{chapters/'),
+        .replace('\\tableofcontents', '\\tableofcontents*'),
     },
     ...report.slice(1),
   ];
