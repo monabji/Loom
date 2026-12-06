@@ -37,6 +37,8 @@ jobs:
     needs: e2e
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -54,6 +56,21 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           (cd release && sha256sum "Loom-${version}.AppImage" > "Loom-${version}.AppImage.sha256")
+      - name: Generate SPDX SBOM
+        run: |
+          node scripts/sbom.mjs --output release/loom-sbom.spdx.json
+          (cd release && sha256sum loom-sbom.spdx.json > loom-sbom.spdx.json.sha256)
+      - name: Sign AppImage (optional)
+        if: env.RELEASE_SIGNING_KEY != ''
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$RELEASE_SIGNING_KEY" > "$key"
+          chmod 600 "$key"
+          openssl pkeyutl -sign -inkey "$key" -rawin -in "release/Loom-${version}.AppImage" -out "release/Loom-${version}.AppImage.sig"
+          openssl pkey -in "$key" -pubout -out release/loom-release-public.pem
+          sha256sum release/loom-release-public.pem >> "release/Loom-${version}.AppImage.sha256"
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -63,13 +80,21 @@ jobs:
           if [ -f "docs/releases/${version}.md" ]; then
             notes=(--notes-file "docs/releases/${version}.md")
           fi
+          assets=(
+            "release/Loom-${version}.AppImage"
+            release/latest-linux.yml
+            "release/Loom-${version}.AppImage.sha256"
+            release/loom-sbom.spdx.json
+            release/loom-sbom.spdx.json.sha256
+          )
+          if [ -f "release/Loom-${version}.AppImage.sig" ]; then
+            assets+=( "release/Loom-${version}.AppImage.sig" release/loom-release-public.pem )
+          fi
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "release/Loom-${version}.AppImage" release/latest-linux.yml "release/Loom-${version}.AppImage.sha256" --clobber
+            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
           else
             gh release create "$GITHUB_REF_NAME" \
               --title "Loom $GITHUB_REF_NAME" \
               "${notes[@]}" \
-              "release/Loom-${version}.AppImage" \
-              release/latest-linux.yml \
-              "release/Loom-${version}.AppImage.sha256"
+              "${assets[@]}"
           fi
