@@ -22,6 +22,8 @@ The latest release and the `main` branch receive security fixes. Older releases 
 
 Maintainers will confirm the report, prepare a fix and coordinate a disclosure date with the reporter. Please leave time for a release before publishing details.
 
+Release integrity, SBOMs and the current audit status are documented in [docs/RELEASE-INTEGRITY.md](docs/RELEASE-INTEGRITY.md), [docs/SBOM.md](docs/SBOM.md) and [docs/SECURITY-AUDIT.md](docs/SECURITY-AUDIT.md). Loom is not yet externally audited; do not claim otherwise in procurement documents.
+
 ## Scope
 
 In scope:

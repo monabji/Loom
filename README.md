@@ -16,8 +16,18 @@ Download the latest AppImage from [GitHub Releases](https://github.com/monabji/L
 ## What Loom does
 
 - Edits multi-file LaTeX projects with tabs, quick open, a command palette and a source outline.
-- Builds PDFs locally with `latexmk` and moves between source and preview with SyncTeX. The PDF updates after you pause typing by default.
-- Searches arXiv, the project bibliography and an optional local Zotero library. Inserts citations and edits BibTeX beside the paper.
+- Builds PDFs locally with `latexmk` and moves between source and preview with SyncTeX. The PDF updates after you pause typing by default. There is no compile timer, queue or quota.
+- Reads TeX magic comments (`% !TEX root`, `% !TEX program`, `% !BIB program`) and supports draft builds.
+- Counts words for the document, selection and every section; shows reading time, figures, tables, citations and labels.
+- Checks spelling offline with a bundled dictionary, adds high-precision grammar/style findings, and lints LaTeX structure in the editor.
+- Hovers equations with KaTeX and previews labels, references and citation records — including retraction warnings.
+- Formats with `latexindent` when installed, or with a safe built-in formatter, and previews the diff before applying.
+- Searches arXiv, the project bibliography and an optional local Zotero/Better BibTeX library. Inserts citations and edits BibTeX beside the paper. Reference lint checks DOIs, required fields, duplicates, retractions and orphan citations; Crossref/OpenAlex lookup names the service before sending a query.
+- Starts projects from IEEE, ACM, Elsevier, Springer Nature, Nature-style, thesis and accessible templates, with venue compliance checks and a reviewable venue switch.
+- Exports a one-click arXiv ZIP from the compiled snapshot, including `.bbl` and figures, with preflight checks and cleaned auxiliary files.
+- Provides an accessible PDF preset (LuaLaTeX, `\DocumentMetadata`, PDF/UA-2), alt-text checks and optional veraPDF validation.
+- Records a reproducible build manifest with the TeX distribution, engine, tool/package versions and SHA-256 source hashes.
+- Comments on PDF pages and source, exports an annotated review PDF, and compares checkpoints for prose-level track changes with per-hunk restore.
 - Uploads reference PDFs, text and images into the paper from the Files toolbar and attaches them to the agent request.
 - Checks GitHub Releases for updates, reports when the installed build is current and installs AppImage updates after confirmation.
 - Connects OpenCode or Codex with the models, authentication, tools and permissions configured in each program.
@@ -25,6 +35,7 @@ Download the latest AppImage from [GitHub Releases](https://github.com/monabji/L
 - Sends build diagnostics and the relevant source to an agent when you ask it to fix a build.
 - Keeps version control with Git. Review diffs, stage files, commit, resolve conflicts with a recovery copy and export a portable source archive.
 - Records local checkpoints after opening a project, autosaves, builds, agent turns and manual requests. Restore any checkpoint, and Loom writes a pre-restore checkpoint first.
+- Exports one portable ZIP with the paper, review comments, checkpoints, build settings and manifest. No account is required and there is no telemetry.
 
 Agents write files according to their own permission settings. Review their changes before you commit.
 
@@ -48,12 +59,16 @@ Reference search queries arXiv or the project bibliography, reports the availabl
 | `Ctrl/Cmd+O`         | Project library           |
 | `Ctrl/Cmd+Shift+G`   | Review Git changes        |
 | `Ctrl/Cmd+Shift+N`   | New agent conversation    |
+| `Ctrl/Cmd+Shift+M`   | Manuscript studio         |
+| `Ctrl/Cmd+Shift+F`   | Format the current file   |
 | `Ctrl/Cmd+Alt+1/2/3` | Source, PDF or split view |
 | `F6` / `Shift+F6`    | Move focus between panels |
 | `Ctrl+Tab`           | Next open file            |
 | `?`                  | Shortcut sheet            |
 
 ## Latest updates
+
+The development branch adds the Manuscript Studio: word and section counts, offline spell and grammar checks, LaTeX lint, `latexindent` previews, equation/reference hovers, venue templates, arXiv and accessible-PDF preflight, reproducible manifests, PDF comments and checkpoint track changes. See [docs/MANUSCRIPT-STUDIO.md](docs/MANUSCRIPT-STUDIO.md) and the [feature plan](docs/FEATURE-PLAN.md).
 
 Loom 0.2.1 fixes line endings, checkpoint restores and agent permissions, and tightens Codex defaults.
 
@@ -133,13 +148,13 @@ Tests that need a real TeX installation or an authenticated provider are opt-in 
 | `tests`                       | Unit, integration and Electron tests                       |
 | `design/brand`                | Loom logo, icons and font attribution                      |
 
-The process model, storage rules and performance checks are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/PERFORMANCE.md](docs/PERFORMANCE.md). Release gates and packaging notes are in [docs/RELEASE.md](docs/RELEASE.md).
+The process model, storage rules and performance checks are documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/PERFORMANCE.md](docs/PERFORMANCE.md). Current test evidence is in [docs/VERIFICATION.md](docs/VERIFICATION.md). Release gates and packaging notes are in [docs/RELEASE.md](docs/RELEASE.md). The manuscript workflow is in [docs/MANUSCRIPT-STUDIO.md](docs/MANUSCRIPT-STUDIO.md); privacy, trust and exit paths are in [docs/DATA-FLOW.md](docs/DATA-FLOW.md), [docs/TRUST.md](docs/TRUST.md) and [docs/EXIT-PATH.md](docs/EXIT-PATH.md). Release integrity is in [docs/RELEASE-INTEGRITY.md](docs/RELEASE-INTEGRITY.md) and [docs/SBOM.md](docs/SBOM.md).
 
 ## Contributing
 
 Loom welcomes bug reports, documentation fixes, tests, accessibility work and code. Open contribution pull requests against `staging`; maintainers promote `staging` to `main` for a release. See [CONTRIBUTING.md](CONTRIBUTING.md), the [roadmap](ROADMAP.md) and the [code of conduct](CODE_OF_CONDUCT.md).
 
-Questions and early ideas belong in [GitHub Discussions](https://github.com/monabji/Loom/discussions). Report security problems through [SECURITY.md](SECURITY.md), not a public issue.
+Questions and early ideas belong in [GitHub Discussions](https://github.com/monabji/Loom/discussions). Report security problems through [SECURITY.md](SECURITY.md), not a public issue. The GPL core and the support/institutional offer are described in [docs/COMMERCIAL.md](docs/COMMERCIAL.md).
 
 ## License
 
