@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, onCleanup, onMount, For, Show } from 'solid-js';
 import {
   GlobalWorkerOptions,
   getDocument,
@@ -9,12 +9,16 @@ import {
 } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { LatexWorkspace } from './workspace';
+import type { ManuscriptWorkspace } from '../manuscript/workspace';
+import type { ManuscriptComment } from '../../contracts/manuscript';
 GlobalWorkerOptions.workerSrc = workerUrl;
 
 /** Paginated virtualization: one page/canvas/text layer is mounted at any time. */
 export function PdfViewer(props: {
   latex: LatexWorkspace;
+  studio: ManuscriptWorkspace;
   onSource: () => void;
+  onComments: () => void;
   position: { page: number; zoom: number; scroll: number };
   savePosition: (position: { page: number; zoom: number; scroll: number }) => void;
 }) {
@@ -27,6 +31,19 @@ export function PdfViewer(props: {
   const [error, setError] = createSignal('');
   const [pageSize, setPageSize] = createSignal({ width: 612, height: 792, scale: 1 });
   const [loadedBuild, setLoadedBuild] = createSignal('');
+  const [commentMode, setCommentMode] = createSignal(false);
+  const [draft, setDraft] = createSignal<{ page: number; x: number; y: number } | null>(null);
+  const [commentBody, setCommentBody] = createSignal('');
+  const [commentSeverity, setCommentSeverity] = createSignal<ManuscriptComment['severity']>('note');
+  const [activeComment, setActiveComment] = createSignal<string | null>(null);
+  const [savingComment, setSavingComment] = createSignal(false);
+  const pageComments = createMemo(() =>
+    props.studio
+      .comments()
+      .filter(
+        (comment) => comment.page === pageNumber() && comment.x !== null && comment.y !== null,
+      ),
+  );
   let scroller!: HTMLDivElement,
     canvas!: HTMLCanvasElement,
     text!: HTMLDivElement,
@@ -46,6 +63,7 @@ export function PdfViewer(props: {
       scroll: scroller?.scrollTop ?? rememberedScroll,
     });
   onMount(() => {
+    void props.studio.loadReview();
     const observer = new ResizeObserver(() => setWidth(Math.max(180, scroller.clientWidth - 40)));
     observer.observe(scroller);
     onCleanup(() => observer.disconnect());
@@ -62,33 +80,41 @@ export function PdfViewer(props: {
     let task: ReturnType<typeof getDocument> | undefined;
     setLoading(true);
     setError('');
-    void props.latex.request({ type: 'pdf', projectId, buildId }).then(async (value) => {
-      if (current !== generation) return;
-      if (value?.kind !== 'pdf') {
-        setError('The PDF could not be loaded. Recompile or reconnect and retry.');
-        setLoading(false);
-        return;
-      }
-      const data = Uint8Array.from(atob(value.data), (c) => c.charCodeAt(0));
-      task = getDocument({ data, useSystemFonts: true });
-      try {
-        const document = await task.promise;
-        if (current !== generation) {
-          void task?.destroy();
+    void props.latex
+      .request({ type: 'pdf', projectId, buildId })
+      .then(async (value) => {
+        if (current !== generation) return;
+        if (value?.kind !== 'pdf') {
+          setError('The PDF could not be loaded. Recompile or reconnect and retry.');
+          setLoading(false);
           return;
         }
-        rememberedScroll = scroller.scrollTop || rememberedScroll;
-        setPageNumber((n) => Math.max(1, Math.min(n, document.numPages)));
-        setPdf(document);
-        setLoadedBuild(buildId);
-        setLoading(false);
-      } catch {
+        try {
+          const data = Uint8Array.from(atob(value.data), (c) => c.charCodeAt(0));
+          task = getDocument({ data, useSystemFonts: true });
+          const document = await task.promise;
+          if (current !== generation) {
+            void task?.destroy();
+            return;
+          }
+          rememberedScroll = scroller.scrollTop || rememberedScroll;
+          setPageNumber((n) => Math.max(1, Math.min(n, document.numPages)));
+          setPdf(document);
+          setLoadedBuild(buildId);
+          setLoading(false);
+        } catch {
+          if (current === generation) {
+            setError('PDF.js could not read this PDF. Recompile and check the build log.');
+            setLoading(false);
+          }
+        }
+      })
+      .catch(() => {
         if (current === generation) {
-          setError('PDF.js could not read this PDF. Recompile and check the build log.');
+          setError('The PDF could not be loaded. Recompile or reconnect and retry.');
           setLoading(false);
         }
-      }
-    });
+      });
     onCleanup(() => {
       ++generation;
       void task?.destroy();
@@ -116,8 +142,14 @@ export function PdfViewer(props: {
     setRendering(true);
     setError('');
     selectedPoint = null;
-    void document
-      .getPage(number)
+    let pageRequest: Promise<PDFPageProxy>;
+    try {
+      pageRequest = document.getPage(number);
+    } catch {
+      setRendering(false);
+      return;
+    }
+    void pageRequest
       .then(async (p) => {
         page = p;
         if (disposed) return;
@@ -138,8 +170,10 @@ export function PdfViewer(props: {
         setPageSize({ width: original.width, height: original.height, scale });
         textSurface.replaceChildren();
         render = p.render({ canvas, viewport, transform: [ratio, 0, 0, ratio, 0, 0] });
+        const textContent = await p.getTextContent();
+        if (disposed) return;
         layer = new TextLayer({
-          textContentSource: p.streamTextContent(),
+          textContentSource: textContent,
           viewport,
           container: textSurface,
         });
@@ -188,6 +222,56 @@ export function PdfViewer(props: {
       x: Math.max(0, Math.min(size.width, (event.clientX - rect.left) / size.scale)),
       y: Math.max(0, Math.min(size.height, (event.clientY - rect.top) / size.scale)),
     };
+  }
+  function normalizedPoint(event: MouseEvent) {
+    const rect = sheet.getBoundingClientRect();
+    return {
+      page: pageNumber(),
+      x: Math.max(0, Math.min(1, (event.clientX - rect.left) / Math.max(1, rect.width))),
+      y: Math.max(0, Math.min(1, (event.clientY - rect.top) / Math.max(1, rect.height))),
+    };
+  }
+  function beginComment(event: MouseEvent) {
+    if (!commentMode() || !pdf()) return;
+    event.preventDefault();
+    event.stopPropagation();
+    setDraft(normalizedPoint(event));
+    setActiveComment(null);
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLTextAreaElement>('.pdf-comment-form textarea')?.focus(),
+    );
+  }
+  async function saveDraft() {
+    if (savingComment()) return;
+    const at = draft();
+    const body = commentBody().trim();
+    if (!at || !body) return;
+    setSavingComment(true);
+    const now = new Date().toISOString();
+    const comment: ManuscriptComment = {
+      id: crypto.randomUUID(),
+      page: at.page,
+      x: at.x,
+      y: at.y,
+      path: null,
+      line: null,
+      quote: '',
+      body,
+      author: 'Reviewer',
+      createdAt: now,
+      updatedAt: now,
+      resolved: false,
+      severity: commentSeverity(),
+    };
+    try {
+      const saved = await props.studio.saveComment(comment);
+      if (!saved) return;
+      setDraft(null);
+      setCommentBody('');
+      setCommentSeverity('note');
+    } finally {
+      setSavingComment(false);
+    }
   }
   async function showSource(location?: { x: number; y: number; page: number }) {
     const rect = sheet.getBoundingClientRect(),
@@ -264,7 +348,118 @@ export function PdfViewer(props: {
         >
           Show source
         </button>
+        <button
+          class="pdf-source-action"
+          aria-pressed={commentMode()}
+          classList={{ active: commentMode() }}
+          disabled={!pdf()}
+          onClick={() => {
+            setCommentMode((value) => !value);
+            setDraft(null);
+            setCommentBody('');
+            setActiveComment(null);
+          }}
+        >
+          {commentMode()
+            ? 'Done commenting'
+            : `Comment${pageComments().length ? ` · ${pageComments().length}` : ''}`}
+        </button>
       </div>
+      <Show when={commentMode()}>
+        <div class="pdf-comment-drawer" role="region" aria-label="PDF comments">
+          <div class="pdf-comment-drawer-head">
+            <strong>Comments on page {pageNumber()}</strong>
+            <button class="text-button" onClick={() => setCommentMode(false)}>
+              Close
+            </button>
+          </div>
+          <Show when={draft()}>
+            <div class="pdf-comment-form">
+              <label>
+                New comment at this point
+                <textarea
+                  rows="3"
+                  maxLength={4000}
+                  value={commentBody()}
+                  onInput={(event) => setCommentBody(event.currentTarget.value)}
+                  placeholder="What should change here?"
+                />
+              </label>
+              <div class="pdf-comment-form-row">
+                <select
+                  aria-label="Comment severity"
+                  value={commentSeverity()}
+                  onChange={(event) =>
+                    setCommentSeverity(event.currentTarget.value as ManuscriptComment['severity'])
+                  }
+                >
+                  <option value="note">Note</option>
+                  <option value="suggestion">Suggestion</option>
+                  <option value="issue">Issue</option>
+                </select>
+                <button
+                  class="primary-button"
+                  disabled={!commentBody().trim() || savingComment()}
+                  onClick={() => void saveDraft()}
+                >
+                  {savingComment() ? 'Saving…' : 'Save comment'}
+                </button>
+                <button class="secondary-button" onClick={() => setDraft(null)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </Show>
+          <Show when={!pageComments().length && !draft()}>
+            <p class="pdf-comment-hint">
+              Click anywhere on the page to leave a comment. Comments are stored locally and can be
+              exported as an annotated PDF.
+            </p>
+          </Show>
+          <ul class="pdf-comment-list">
+            <For each={pageComments()}>
+              {(comment) => (
+                <li
+                  classList={{
+                    active: activeComment() === comment.id,
+                    resolved: comment.resolved,
+                    [comment.severity]: true,
+                  }}
+                >
+                  <div>
+                    <span class={`pdf-comment-severity ${comment.severity}`}>
+                      {comment.severity}
+                    </span>
+                    <p>{comment.body}</p>
+                  </div>
+                  <div class="pdf-comment-actions">
+                    <button
+                      class="text-button"
+                      disabled={savingComment()}
+                      onClick={() =>
+                        void props.studio.saveComment({
+                          ...comment,
+                          resolved: !comment.resolved,
+                          updatedAt: new Date().toISOString(),
+                        })
+                      }
+                    >
+                      {comment.resolved ? 'Reopen' : 'Resolve'}
+                    </button>
+                    <button
+                      class="text-button"
+                      disabled={savingComment()}
+                      onClick={() => void props.studio.deleteComment(comment.id)}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                </li>
+              )}
+            </For>
+          </ul>
+        </div>
+      </Show>
       <div class="pdf-load-status" role="status">
         {loading()
           ? 'Loading PDF…'
@@ -326,11 +521,31 @@ export function PdfViewer(props: {
           aria-label={`PDF page ${pageNumber()}`}
           onPointerUp={(event) => {
             selectedPoint = point(event);
+            if (commentMode()) beginComment(event);
           }}
-          onDblClick={(event) => void showSource(point(event))}
+          onDblClick={(event) => {
+            if (!commentMode()) void showSource(point(event));
+          }}
         >
           <canvas ref={canvas} aria-label={`Rendered PDF page ${pageNumber()}`} />
           <div class="textLayer" ref={text} />
+          <For each={pageComments()}>
+            {(comment) => (
+              <button
+                class="pdf-comment-marker"
+                classList={{ resolved: comment.resolved, [comment.severity]: true }}
+                style={{ left: `${(comment.x ?? 0) * 100}%`, top: `${(comment.y ?? 0) * 100}%` }}
+                aria-label={`${comment.severity} comment: ${comment.body.slice(0, 80)}`}
+                title={comment.body}
+                onPointerDown={(event) => event.stopPropagation()}
+                onPointerUp={(event) => event.stopPropagation()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  setActiveComment(comment.id);
+                }}
+              />
+            )}
+          </For>
           <Show
             when={
               props.latex.target()?.page === pageNumber() &&

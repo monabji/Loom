@@ -15,6 +15,7 @@ export function BuildDialog(props: {
   onMainChosen: () => void;
   onOpenPaperFolder: () => void;
   onFiles: () => void;
+  onManifest?: () => void;
 }) {
   const [settings, setSettings] = createSignal<BuildSettings>(defaultBuildSettings);
   const [saved, setSaved] = createSignal(false);
@@ -50,6 +51,7 @@ export function BuildDialog(props: {
   }
   const current = () => props.latex.state()?.current;
   const issue = () => pdfIssue(props.workspace.project(), props.latex.state());
+  const recipe = () => props.latex.recipe();
   let setup!: HTMLDetailsElement;
   let mainSelect!: HTMLSelectElement;
   const mainDocument = (id: string) => (
@@ -192,7 +194,40 @@ export function BuildDialog(props: {
               }
             />
           </label>
+          <label class="check-row">
+            <input
+              type="checkbox"
+              checked={settings().magic !== false}
+              onChange={(e) => patch({ magic: e.currentTarget.checked })}
+            />
+            Use magic comments (% !TEX root / program, % !BIB program)
+          </label>
+          <label class="check-row">
+            <input
+              type="checkbox"
+              checked={settings().draft === true}
+              onChange={(e) => patch({ draft: e.currentTarget.checked })}
+            />
+            Draft mode (faster build, no final PDF features)
+          </label>
         </div>
+        <Show when={recipe()}>
+          {(value) => (
+            <div class="recipe-summary">
+              <strong>
+                Effective build: {value().root} · {value().engine} · {value().bibliography}
+              </strong>
+              <Show when={value().source.root || value().source.program || value().source.bib}>
+                <p class="muted">
+                  {value().source.root ? `% !TEX root = ${value().source.root} ` : ''}
+                  {value().source.program ? `% !TEX program = ${value().source.program} ` : ''}
+                  {value().source.bib ? `% !BIB program = ${value().source.bib}` : ''}
+                </p>
+              </Show>
+              <For each={value().notes}>{(note) => <p class="muted">{note}</p>}</For>
+            </div>
+          )}
+        </Show>
         <p class="muted">Settings are saved with this paper and travel with it.</p>
       </details>
       <div class="button-row pdf-settings-actions">
@@ -336,6 +371,27 @@ export function BuildDialog(props: {
                 Versions identify the tools used; they do not reproduce the full environment.
               </p>
             </details>
+            <Show when={build().manifest}>
+              {(manifest) => (
+                <details>
+                  <summary>Reproducible build manifest</summary>
+                  <p class="muted">
+                    {manifest().platform} ·{' '}
+                    {manifest().distribution ?? 'distribution not identified'} ·{' '}
+                    {manifest().files.length} hashed source files · {manifest().packages.length}{' '}
+                    packages
+                  </p>
+                  <pre class="manifest-preview">
+                    {JSON.stringify(manifest(), null, 2).slice(0, 20000)}
+                  </pre>
+                  <Show when={props.onManifest}>
+                    <button class="secondary-button" onClick={props.onManifest}>
+                      Export manifest JSON
+                    </button>
+                  </Show>
+                </details>
+              )}
+            </Show>
             <button
               class="secondary-button"
               disabled={props.latex.busy() || props.latex.running() || props.forceMainChoice}

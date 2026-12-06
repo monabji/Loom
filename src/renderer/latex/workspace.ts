@@ -5,6 +5,7 @@ import type {
   LatexCommand,
   LatexValue,
   LatexDiagnostic,
+  Recipe,
   SourceLocation,
   StructureItem,
 } from '../../contracts/latex';
@@ -15,6 +16,7 @@ export function createLatexWorkspace(
   report: (message: string) => void,
 ) {
   const [state, setState] = createSignal<BuildState | null>(null);
+  const [recipe, setRecipe] = createSignal<Recipe | null>(null);
   const [error, setError] = createSignal('');
   const [editorDiagnostics, setEditorDiagnostics] = createSignal<{
     revision: string;
@@ -67,13 +69,17 @@ export function createLatexWorkspace(
   const stale = () => {
     const successful = state()?.successful,
       project = projects.project();
+    const effectiveRoot =
+      recipe()?.root ?? project?.files.find((f) => f.id === project.rootId)?.path;
     return (
       !!successful &&
       (successful.revision !== project?.sourceRevision ||
         dirty() ||
         successful.settings.engine !== state()?.settings.engine ||
         successful.settings.bibliography !== state()?.settings.bibliography ||
-        successful.root !== project?.files.find((f) => f.id === project.rootId)?.path)
+        successful.settings.draft !== state()?.settings.draft ||
+        successful.settings.magic !== state()?.settings.magic ||
+        successful.root !== effectiveRoot)
     );
   };
   const running = () => state()?.current?.status === 'running';
@@ -115,6 +121,7 @@ export function createLatexWorkspace(
     untrack(() => {
       ++generation;
       setState(null);
+      setRecipe(null);
       setEditorDiagnostics(undefined);
       setError('');
       setItems([]);
@@ -223,6 +230,8 @@ export function createLatexWorkspace(
           dirty() ? 1 : 0,
           settings.engine,
           settings.bibliography,
+          settings.draft ? 1 : 0,
+          settings.magic === false ? 0 : 1,
           root,
           buildSignal(),
         ].join('\0')
@@ -255,6 +264,31 @@ export function createLatexWorkspace(
         if (key === structureKey && value?.kind === 'structure') setItems(value.items);
       });
     }, 400);
+    onCleanup(() => clearTimeout(timer));
+  });
+  const recipeRevision = createMemo(() => {
+    const project = projects.project();
+    const settings = state()?.settings;
+    return project && settings
+      ? [
+          project.id,
+          project.sourceRevision,
+          settings.engine,
+          settings.bibliography,
+          settings.magic === false ? 'off' : 'on',
+        ].join('\0')
+      : '';
+  });
+  createEffect(() => {
+    const key = recipeRevision();
+    if (!key) return;
+    const projectId = key.split('\0')[0]!;
+    const timer = setTimeout(() => {
+      void request({ type: 'recipe', projectId }, true).then((value) => {
+        if (value?.kind === 'recipe' && recipeRevision().startsWith(projectId))
+          setRecipe(value.recipe);
+      });
+    }, 250);
     onCleanup(() => clearTimeout(timer));
   });
   async function configure(settings: BuildSettings) {
@@ -404,6 +438,7 @@ export function createLatexWorkspace(
   });
   return {
     state,
+    recipe,
     mainChoiceRequired,
     setMainChoiceRequired,
     error,
