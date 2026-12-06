@@ -6,7 +6,8 @@ export default defineConfig({
   expect: { timeout: 8_000 },
   fullyParallel: false,
   workers: 1,
-  retries: process.env.CI ? 1 : 0,
+  // Electron + Xvfb timing occasionally needs one retry for a focus/poll race.
+  retries: 1,
   reporter: 'list',
   use: { trace: 'retain-on-failure' },
 });

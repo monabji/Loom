@@ -22,11 +22,13 @@ This page separates checks the repository can run from checks that need release 
    git push origin v0.2.1
    ```
 
-4. The [Release workflow](.github/workflows/release.yml) verifies that the tag matches `package.json`, runs `npm run check`, builds the AppImage, writes a SHA-256 file and publishes the GitHub release with:
+4. The [Release workflow](../.github/workflows/release.yml) verifies that the tag matches `package.json`, runs `npm run check`, builds the AppImage, writes a SHA-256 file and publishes the GitHub release with:
    - `Loom-<version>.AppImage`
    - `Loom-<version>.AppImage.sha256`
    - `latest-linux.yml`
-5. Open the release and check that all three assets exist and the release notes are readable.
+   - `loom-sbom.spdx.json` and `loom-sbom.spdx.json.sha256`
+   - `Loom-<version>.AppImage.sig` and `loom-release-public.pem` when `RELEASE_SIGNING_KEY` is configured
+5. Open the release and check that every asset exists and the release notes are readable. Verify the SBOM and signature with [RELEASE-INTEGRITY.md](RELEASE-INTEGRITY.md).
 6. Download the AppImage and checksum, then verify them on a clean machine.
 
    ```sh
@@ -55,8 +57,12 @@ Do not publish a release asset by hand without `latest-linux.yml`. Without it, t
 - [ ] A project can be created, edited, built, exported and reopened after a restart.
 - [ ] Version history can create a checkpoint, show a diff and restore it.
 - [ ] The update center reports the current version and handles a missing network without blocking the app.
+- [ ] The Manuscript Studio opens; Overview and Quality run without a network.
+- [ ] A venue template creates a project and a portable archive exports.
+- [ ] The build manifest is present after a successful build.
+- [ ] A review comment round-trips to an annotated PDF.
 
-Code signing is not configured yet. Linux AppImage updates use the SHA-512 value from `latest-linux.yml`; they are not signed by a platform certificate. Windows and macOS packages would need their own signing and update channels before release.
+Code signing is not configured yet. Linux AppImage updates use the SHA-512 value from `latest-linux.yml`; they are not signed by a platform certificate. An optional Ed25519 detached signature is produced when `RELEASE_SIGNING_KEY` is configured. Windows and macOS packages would need their own signing and update channels before release. Loom has not been externally audited; see [SECURITY-AUDIT.md](SECURITY-AUDIT.md).
 
 ## Before 1.0.0
 

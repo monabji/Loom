@@ -1809,6 +1809,12 @@ test('fix this error receives dismissed build diagnostics and source context wit
       `build-state:${project.id}`,
       JSON.stringify({ current, retained: null }),
     );
+    // This fixture replays a saved failure; do not let a real TeX installation
+    // replace it with a successful automatic build during the restart.
+    db.prepare('INSERT OR REPLACE INTO preferences VALUES (?,?)').run(
+      `build-settings:${project.id}`,
+      JSON.stringify({ ...defaultBuildSettings, autoBuild: false }),
+    );
   } finally {
     db.close();
   }

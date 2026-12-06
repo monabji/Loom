@@ -300,7 +300,8 @@ export function References(props: {
         </Show>
         <Show when={provider() === 'zotero'}>
           <p class="muted">
-            Reads your local Zotero library. Open Zotero and enable Settings → Advanced → Allow
+            Reads your local Zotero library through its local API. Better BibTeX users get the
+            stored citation keys and BibTeX. Open Zotero and enable Settings → Advanced → Allow
             other applications on this computer to communicate with Zotero. Your library is never
             edited.
           </p>

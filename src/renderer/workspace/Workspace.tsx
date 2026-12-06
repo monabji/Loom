@@ -19,6 +19,8 @@ import {
   AgentImagePreview,
 } from '../agent/AgentSurface';
 import { createLatexWorkspace } from '../latex/workspace';
+import { createManuscriptWorkspace } from '../manuscript/workspace';
+import { ManuscriptStudio } from '../manuscript/ManuscriptStudio';
 import { BuildFeedback } from '../latex/BuildFeedback';
 import { pdfIssue, pdfStatus } from '../latex/presentation';
 import type { ProjectChoice } from '../../contracts/project';
@@ -179,6 +181,7 @@ export function Workspace() {
       .filter((item) => item.message)
       .map((item) => ({ ...item, message: item.message.slice(0, 2000) })),
   }));
+  const studio = createManuscriptWorkspace(projects, latex, setNotice);
   const [chatHeight, setChatHeight] = createSignal(68);
   const resizeChat = (height: number) => setChatHeight(Math.max(40, Math.min(82, height)));
   const [referencesOpen, setReferencesOpen] = createSignal(false);
@@ -659,6 +662,81 @@ export function Workspace() {
         run: () => void latex.exportPdf(),
       },
       {
+        id: 'studio',
+        label: 'Manuscript studio',
+        group: 'Manuscript',
+        icon: 'science',
+        disabled: !hasProject,
+        run: () => {
+          studio.setOpen(true);
+          studio.setTab('overview');
+        },
+      },
+      {
+        id: 'quality',
+        label: 'Check spelling, grammar and LaTeX',
+        group: 'Manuscript',
+        icon: 'check',
+        disabled: !hasProject || !file,
+        run: () => {
+          studio.setOpen(true);
+          studio.setTab('quality');
+          void studio.runLint();
+        },
+      },
+      {
+        id: 'format',
+        label: 'Format current file',
+        group: 'Manuscript',
+        icon: 'fileCode',
+        shortcut: `${modKey} Shift F`,
+        disabled: !hasProject || !file,
+        run: () => {
+          studio.setOpen(true);
+          studio.setTab('quality');
+          void studio.formatCurrent();
+        },
+      },
+      {
+        id: 'templates',
+        label: 'Create from a venue template',
+        group: 'Manuscript',
+        icon: 'filePlus',
+        run: () => {
+          studio.setOpen(true);
+          studio.setTab('templates');
+        },
+      },
+      {
+        id: 'submission',
+        label: 'Submission preflight and arXiv bundle',
+        group: 'Manuscript',
+        icon: 'download',
+        disabled: !hasProject,
+        run: () => {
+          studio.setOpen(true);
+          studio.setTab('submission');
+        },
+      },
+      {
+        id: 'portable',
+        label: 'Export portable archive',
+        group: 'Manuscript',
+        icon: 'download',
+        disabled: !hasProject,
+        run: () => void studio.exportFile('portable'),
+      },
+      {
+        id: 'privacy',
+        label: 'Privacy and data flow',
+        group: 'Help',
+        icon: 'shieldCheck',
+        run: () => {
+          studio.setOpen(true);
+          studio.setTab('privacy');
+        },
+      },
+      {
         id: 'references',
         label: 'Search references and citations',
         group: 'Research',
@@ -888,7 +966,7 @@ export function Workspace() {
       const typing = !!target?.closest(
         'input, textarea, select, [contenteditable="true"], .cm-editor',
       );
-      if (!dialog() && !libraryOpen() && !paletteOpen()) {
+      if (!dialog() && !libraryOpen() && !paletteOpen() && !studio.open()) {
         if (mod && !e.altKey && key === 'k') {
           e.preventDefault();
           setPaletteMode('all');
@@ -933,6 +1011,11 @@ export function Workspace() {
           newChat();
           return;
         }
+        if (mod && e.shiftKey && !e.altKey && key === 'm') {
+          e.preventDefault();
+          studio.setOpen(true);
+          return;
+        }
         if (mod && e.key === 'Tab') {
           e.preventDefault();
           cycleTabs(e.shiftKey ? -1 : 1);
@@ -944,7 +1027,7 @@ export function Workspace() {
           return;
         }
       }
-      if (dialog() || libraryOpen() || paletteOpen()) return;
+      if (dialog() || libraryOpen() || paletteOpen() || studio.open()) return;
       if (mod && e.altKey) {
         if (['1', '2', '3', 'b'].includes(key)) e.preventDefault();
         if (e.key === '1') focusMode('source');
@@ -1378,6 +1461,14 @@ export function Workspace() {
                     icon="history"
                     onClick={() => setHistoryOpen(true)}
                   />
+                  <IconButton
+                    label="Manuscript studio"
+                    icon="science"
+                    onClick={() => {
+                      studio.setOpen(true);
+                      studio.setTab('overview');
+                    }}
+                  />
                   <IconButton label="Project" icon="folder" onClick={() => setDialog('files')} />
                 </div>
               </Show>
@@ -1426,6 +1517,14 @@ export function Workspace() {
                 label="More workspace actions"
                 actions={[
                   { label: 'Scientific tools', icon: 'science', run: () => setDialog('tools') },
+                  {
+                    label: 'Manuscript studio',
+                    icon: 'science',
+                    run: () => {
+                      studio.setOpen(true);
+                      studio.setTab('overview');
+                    },
+                  },
                   { label: 'Projects', icon: 'folder', run: () => void showLibrary() },
                   {
                     label: 'Workspace settings',
@@ -1566,7 +1665,12 @@ export function Workspace() {
                       <Show when={projects.loading()}>
                         <p role="status">Loading source and recovery state…</p>
                       </Show>
-                      <SourceEditor workspace={projects} latex={latex} onStats={setDocStats} />
+                      <SourceEditor
+                        workspace={projects}
+                        latex={latex}
+                        manuscript={studio}
+                        onStats={setDocStats}
+                      />
                     </Show>
                   </Show>
                 </Show>
@@ -1601,7 +1705,7 @@ export function Workspace() {
                   >
                     {stats().selectionCharacters
                       ? `${stats().selectionWords.toLocaleString()} selected`
-                      : `${stats().words.toLocaleString()} words`}
+                      : `${stats().words.toLocaleString()} words · ${stats().readingMinutes || 1} min`}
                   </span>
                 )}
               </Show>
@@ -1802,8 +1906,12 @@ export function Workspace() {
               </div>
               <PdfViewer
                 latex={latex}
+                studio={studio}
                 position={pdfPosition()}
                 savePosition={setPdfPosition}
+                onComments={() => {
+                  studio.setTab('review');
+                }}
                 onSource={() => {
                   if (narrow()) focusMode('source');
                 }}
@@ -1974,6 +2082,25 @@ export function Workspace() {
         agent={agent}
         report={setNotice}
       />
+      <ManuscriptStudio
+        studio={studio}
+        projects={projects}
+        latex={latex}
+        onClose={() => studio.setOpen(false)}
+        onLocate={(path, line, column) => void latex.locate({ path, line, column })}
+        onReferences={() => {
+          studio.setOpen(false);
+          setReferencesOpen(true);
+        }}
+        onCreatePdf={() => void createPdf(false)}
+        askAgent={(instruction) => {
+          const previous = agent.draft().trim();
+          agent.setDraft(previous ? `${previous}\n\n${instruction}` : instruction);
+          agent.setOpen(true);
+          studio.setOpen(false);
+          setNotice('Manuscript request added to the assistant draft. Review it before sending.');
+        }}
+      />
       <BuildDialog
         open={dialog() === 'build'}
         onClose={() => setDialog(null)}
@@ -1984,6 +2111,7 @@ export function Workspace() {
         onCreatePdf={() => void createPdf(false)}
         onOpenPaperFolder={() => void openProject('main-folder', true)}
         onFiles={() => setDialog('files')}
+        onManifest={() => void studio.exportFile('manifest')}
       />
       <Modal
         open={dialog() === 'projects'}
@@ -2297,6 +2425,18 @@ export function Workspace() {
                 <kbd>{modKey}</kbd> <kbd>Shift</kbd> <kbd>N</kbd>
               </dt>
               <dd>New agent conversation</dd>
+            </div>
+            <div>
+              <dt>
+                <kbd>{modKey}</kbd> <kbd>Shift</kbd> <kbd>M</kbd>
+              </dt>
+              <dd>Manuscript studio</dd>
+            </div>
+            <div>
+              <dt>
+                <kbd>{modKey}</kbd> <kbd>Shift</kbd> <kbd>F</kbd>
+              </dt>
+              <dd>Format the current file</dd>
             </div>
             <div>
               <dt>

@@ -19,6 +19,12 @@ export function RecoveryBoundary(props: { children: JSX.Element }) {
     <ErrorBoundary
       fallback={(error, reset) => {
         const detail = describe(error);
+        try {
+          sessionStorage.setItem('loom:last-render-error', detail);
+        } catch {
+          /* Storage may be unavailable; the visible details remain. */
+        }
+        console.error('Loom renderer error', detail);
         const copy = async () => {
           try {
             await navigator.clipboard.writeText(detail);

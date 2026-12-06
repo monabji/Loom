@@ -31,6 +31,11 @@ import {
 } from '../contracts/desktop';
 import { ServiceController } from './service-controller';
 import { historyCommandSchema } from '../contracts/history';
+import {
+  manuscriptCommandSchema,
+  manuscriptExportRequestSchema,
+  type ManuscriptExportRequest,
+} from '../contracts/manuscript';
 import { updateCommandSchema } from '../contracts/update';
 import { UpdateController, type ReleaseCheck, type UpdatePreferences } from './update-controller';
 import { autoUpdater } from 'electron-updater';
@@ -274,6 +279,7 @@ if (!locked) {
     window.focus();
   });
   void app.whenReady().then(() => {
+    let choosing = false;
     app.setName('Loom');
     session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => {
       callback(false);
@@ -360,6 +366,176 @@ if (!locked) {
       if (!command.success)
         return failure('INVALID_REQUEST', 'Invalid version history request.', false);
       return service.history(command.data);
+    });
+    ipcMain.handle(channels.manuscript, (event, payload: unknown) => {
+      if (!trustedSender(event))
+        return failure('FORBIDDEN', 'This window cannot use manuscript tools.', false);
+      const command = manuscriptCommandSchema.safeParse(payload);
+      if (!command.success) return failure('INVALID_REQUEST', 'Invalid manuscript request.', false);
+      if (command.data.type === 'create-template')
+        return failure(
+          'FORBIDDEN',
+          'Template destinations are chosen only through the native dialog.',
+          false,
+        );
+      return service.manuscript(command.data);
+    });
+    ipcMain.handle(channels.manuscriptTemplate, async (event, payload: unknown) => {
+      if (!trustedSender(event))
+        return failure('FORBIDDEN', 'This window cannot create projects.', false);
+      if (typeof payload !== 'string' || !/^[a-z0-9-]{1,80}$/.test(payload))
+        return failure('INVALID_REQUEST', 'Invalid template.', false);
+      if (choosing) return failure('BUSY', 'A native dialog is already open.');
+      choosing = true;
+      try {
+        const selected = await dialog.showSaveDialog(window!, {
+          title: 'Create a project from a template',
+          buttonLabel: 'Create project',
+          defaultPath: 'my-paper',
+        });
+        if (selected.canceled || !selected.filePath) return { ok: true, value: null };
+        const result = await service.manuscript({
+          type: 'create-template',
+          templateId: payload,
+          destination: selected.filePath,
+        });
+        if (!result.ok) return result;
+        if (result.value.kind !== 'created')
+          return failure('INVALID_RESPONSE', 'The template did not create a project.', false);
+        return { ok: true, value: result.value.project };
+      } catch (error) {
+        return failure(
+          'INVALID_REQUEST',
+          error instanceof Error ? error.message : 'The template project could not be created.',
+          true,
+        );
+      } finally {
+        choosing = false;
+      }
+    });
+    ipcMain.handle(channels.manuscriptExport, async (event, payload: unknown) => {
+      if (!trustedSender(event))
+        return failure('FORBIDDEN', 'This window cannot export manuscript files.', false);
+      const input = manuscriptExportRequestSchema.safeParse(payload);
+      if (!input.success) return failure('INVALID_REQUEST', 'Invalid manuscript export.', false);
+      const location = service.projectLocation;
+      if (!location || location.projectId !== input.data.projectId)
+        return failure('INVALID_REQUEST', 'Open this paper before exporting.', false);
+      if (choosing) return failure('BUSY', 'A native dialog is already open.');
+      choosing = true;
+      try {
+        const request: ManuscriptExportRequest = input.data;
+        const suggested =
+          request.kind === 'submission'
+            ? 'arxiv-submission.zip'
+            : request.kind === 'review'
+              ? 'review-comments.pdf'
+              : request.kind === 'manifest'
+                ? 'loom-build-manifest.json'
+                : request.kind === 'portable'
+                  ? 'loom-portable.zip'
+                  : 'revision.diff';
+        const filters =
+          request.kind === 'submission' || request.kind === 'portable'
+            ? [{ name: 'ZIP archive', extensions: ['zip'] }]
+            : request.kind === 'review'
+              ? [{ name: 'PDF', extensions: ['pdf'] }]
+              : request.kind === 'manifest'
+                ? [{ name: 'JSON', extensions: ['json'] }]
+                : [{ name: 'Diff', extensions: ['diff', 'txt'] }];
+        const selected = await dialog.showSaveDialog(window!, {
+          title:
+            request.kind === 'submission'
+              ? 'Export arXiv submission bundle'
+              : request.kind === 'review'
+                ? 'Export annotated review PDF'
+                : request.kind === 'manifest'
+                  ? 'Export reproducible build manifest'
+                  : request.kind === 'portable'
+                    ? 'Export portable Loom archive'
+                    : 'Export revision diff',
+          defaultPath: suggested,
+          filters,
+        });
+        if (selected.canceled || !selected.filePath)
+          return { ok: true, value: { cancelled: true } };
+        let bytes: Uint8Array;
+        if (request.kind === 'submission') {
+          const result = await service.manuscript({
+            type: 'submission-export',
+            projectId: request.projectId,
+            ...(request.buildId ? { buildId: request.buildId } : {}),
+          });
+          if (!result.ok) return result;
+          if (result.value.kind !== 'submission-archive')
+            return failure('INVALID_RESPONSE', 'The submission bundle was not produced.', false);
+          bytes = result.value.bytes;
+        } else if (request.kind === 'review') {
+          if (!request.buildId)
+            return failure('INVALID_REQUEST', 'Compile the PDF before exporting comments.', false);
+          const result = await service.manuscript({
+            type: 'review-export',
+            projectId: request.projectId,
+            buildId: request.buildId,
+          });
+          if (!result.ok) return result;
+          if (result.value.kind !== 'review-export')
+            return failure('INVALID_RESPONSE', 'The review PDF was not produced.', false);
+          bytes = result.value.bytes;
+        } else if (request.kind === 'manifest') {
+          const result = await service.manuscript({
+            type: 'manifest',
+            projectId: request.projectId,
+            ...(request.buildId ? { buildId: request.buildId } : {}),
+          });
+          if (!result.ok) return result;
+          if (result.value.kind !== 'manifest')
+            return failure('INVALID_RESPONSE', 'The build manifest was not produced.', false);
+          bytes = Buffer.from(JSON.stringify(result.value.manifest, null, 2) + '\n', 'utf8');
+        } else if (request.kind === 'portable') {
+          const result = await service.manuscript({
+            type: 'portable',
+            projectId: request.projectId,
+          });
+          if (!result.ok) return result;
+          if (result.value.kind !== 'portable-archive')
+            return failure('INVALID_RESPONSE', 'The portable archive was not produced.', false);
+          bytes = result.value.bytes;
+        } else {
+          if (!request.checkpointId)
+            return failure('INVALID_REQUEST', 'Choose a checkpoint first.', false);
+          const result = await service.manuscript({
+            type: 'revision',
+            projectId: request.projectId,
+            checkpointId: request.checkpointId,
+          });
+          if (!result.ok) return result;
+          if (result.value.kind !== 'revision')
+            return failure('INVALID_RESPONSE', 'The revision was not produced.', false);
+          const text = [
+            `# Revision since ${result.value.label}`,
+            `# ${result.value.createdAt}`,
+            '',
+            ...result.value.files.flatMap((file) => [
+              `## ${file.status}: ${file.path} (+${file.additions} −${file.deletions})`,
+              file.patch,
+              '',
+            ]),
+          ].join('\n');
+          bytes = Buffer.from(text, 'utf8');
+        }
+        await fs.writeFile(selected.filePath, bytes, { mode: 0o600 });
+        await fs.chmod(selected.filePath, 0o600).catch(() => undefined);
+        return { ok: true, value: { cancelled: false } };
+      } catch (error) {
+        return failure(
+          'SERVICE_UNAVAILABLE',
+          error instanceof Error ? error.message : 'The export could not be written.',
+          true,
+        );
+      } finally {
+        choosing = false;
+      }
     });
     ipcMain.handle(channels.agent, (event, payload: unknown) => {
       if (!trustedSender(event))
@@ -688,7 +864,6 @@ if (!locked) {
         choosing = false;
       }
     });
-    let choosing = false;
     ipcMain.handle(channels.chooseAttachments, async (event, payload: unknown) => {
       if (!trustedSender(event))
         return failure('FORBIDDEN', 'This window cannot select attachments.', false);

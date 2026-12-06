@@ -4,20 +4,42 @@ All notable changes to Loom are recorded here. The format follows [Keep a Change
 
 ## [Unreleased]
 
-### Changed
-
-- Loom's source code is now licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later), replacing the MIT License. Distributed copies and modifications must remain under the GPL with their source code.
-- Agent connections no longer reject a provider because of its version number. Loom negotiates the installed OpenCode or Codex protocol at connection time, so newer provider releases work without a matching Loom build.
-- Native tool activity is compact by default, with a single-line command preview and a bounded, scroll-free output disclosure.
-
 ### Added
 
+- **Manuscript studio** (`Ctrl/Cmd+Shift+M`): one local workspace for overview, quality, templates, submission, review, references and privacy.
+- Word counts for the document, current selection and every section, with reading time, figures, tables, citations and labels.
+- Offline spell checking with a bundled English dictionary, high-precision grammar/style checks, and project-aware exclusions for bibliography names.
+- Editor hover previews for equations (KaTeX), labels/references and citation records, including retraction warnings.
+- `latexindent` formatting with a side-by-side preview and a safe built-in formatter fallback; `chktex` and `lacheck` integration when installed.
+- Built-in LaTeX lint for duplicate labels, undefined references, unresolved citations, missing figures or inputs, unbalanced braces/environments, Unicode with pdfLaTeX, missing alt text and deprecated switches.
+- TeX magic comments: `% !TEX root`, `% !TEX program`, `% !TEX options`, `% !BIB program`, with an effective-recipe panel and unsafe-option filtering.
+- Draft builds, a venue template gallery (IEEE, ACM, Elsevier, Springer Nature, Nature-style, report/memoir thesis, accessible article and clean article), live compliance checks and a reviewable venue switch.
+- One-click arXiv submission ZIP built from the compiled snapshot, including `.bbl` and figures and excluding generated/private files, with preflight checks.
+- Accessible PDF preset: LuaLaTeX, `\DocumentMetadata`, PDF/UA-2, tagging and language checks, alt-text audit and optional veraPDF validation.
+- Reproducible build manifest: Loom, OS, engine, TeX distribution, tool and package versions, source revision and SHA-256 hashes for every input.
+- One-click portable archive containing the paper, review comments, checkpoints, build settings and the manifest.
+- PDF comments anchored to page coordinates, source review notes, annotated PDF export with a review-notes page, and checkpoint track changes with per-hunk restore.
+- Reference lint for duplicate keys/DOIs, missing fields, invalid DOIs, retractions and orphan citations; Crossref/OpenAlex/DOI lookup with explicit destination disclosure; local Better BibTeX JSON-RPC lookup; CSL-JSON export.
+- Privacy panel and documentation that names every network egress point. No telemetry, account, compile timer or quota.
+- SBOM generation and signed-release verification scripts, CodeQL and dependency review workflows, and trust/exit-path documentation.
 - An update button in the workspace toolbar, sidebar and update center. A check against the latest GitHub release reports when Loom is current and disables the action, including for builds that cannot self-update.
 - Source upload from the sidebar Files toolbar. Uploaded references and images are copied into the paper and attached to the current agent request, so the author can name them directly in a prompt.
 - A [trademark policy](TRADEMARK.md) covering use of the Loom name, logo and app icon in distributed builds. The GPL does not grant trademark rights; distributed forks must use their own branding.
 
+### Changed
+
+- Build settings record draft and magic-comment preferences; existing projects keep working without migration.
+- The editor linter now combines TexLab diagnostics with local prose/LaTeX checks.
+- Source statistics use the same offset-preserving prose model as spelling and grammar.
+- Loom's source code is now licensed under the GNU General Public License v3.0 or later (GPL-3.0-or-later), replacing the MIT License. Distributed copies and modifications must remain under the GPL with their source code.
+- Agent connections no longer reject a provider because of its version number. Loom negotiates the installed OpenCode or Codex protocol at connection time, so newer provider releases work without a matching Loom build.
+- Native tool activity is compact by default, with a single-line command preview and a bounded, scroll-free output disclosure.
+
 ### Fixed
 
+- `proseMask` now masks every optional argument on citation commands.
+- Accessibility alt-text detection no longer borrows a `\Description` from a later figure.
+- Section overview schema includes the heading level.
 - The PDF preview now updates after a typing pause by default. Automatic updates recover when a previous build or save was busy, and a PDF that already matches the source is not rebuilt unnecessarily.
 - Changing the PDF update delay takes effect immediately instead of waiting for the field to lose focus.
 

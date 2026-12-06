@@ -1,4 +1,6 @@
 import { languageExtensions } from '../latex/editor';
+import { qualityExtensions } from '../latex/quality';
+import type { ManuscriptWorkspace } from '../manuscript/workspace';
 import type { LatexWorkspace } from '../latex/workspace';
 import { createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
 import { EditorView, keymap, lineNumbers, highlightActiveLine } from '@codemirror/view';
@@ -16,6 +18,7 @@ import { stex } from '@codemirror/legacy-modes/mode/stex';
 import { yCollab, yUndoManagerKeymap } from 'y-codemirror.next';
 import type { ProjectWorkspace } from './documents';
 import { projectSearchHighlights } from './searchHighlights';
+import { proseStats, sectionCounts } from '../../domain/prose';
 // Stock CodeMirror colors target light surfaces. Resolve every colored role through Loom's dark tokens.
 const sourceHighlight = HighlightStyle.define([
   {
@@ -42,19 +45,18 @@ export type DocumentStats = {
   characters: number;
   selectionWords: number;
   selectionCharacters: number;
+  readingMinutes: number;
+  sections: Array<{ title: string; words: number }>;
 };
 /** Approximate prose statistics: comments and LaTeX control words are excluded. */
 export function latexStats(text: string): { words: number; characters: number } {
-  const prose = text
-    .replace(/(?<!\\)%[^\n]*/g, ' ')
-    .replace(/\\[a-zA-Z@]+(\[[^\]]*\])?/g, ' ')
-    .replace(/[{}$&_^~\\]/g, ' ');
-  const words = prose.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu)?.length ?? 0;
-  return { words, characters: text.length };
+  const stats = proseStats(text);
+  return { words: stats.words, characters: text.length };
 }
 export function SourceEditor(props: {
   workspace: ProjectWorkspace;
   latex: LatexWorkspace;
+  manuscript: ManuscriptWorkspace;
   onStats?: (stats: DocumentStats) => void;
 }) {
   let host!: HTMLDivElement;
@@ -65,14 +67,19 @@ export function SourceEditor(props: {
     if (!props.onStats) return;
     const text = target.state.doc.toString();
     const selected = target.state.selection.main;
-    const all = latexStats(text);
+    const all = proseStats(text);
     const selection = selected.empty
       ? { words: 0, characters: 0 }
-      : latexStats(target.state.sliceDoc(selected.from, selected.to));
+      : proseStats(target.state.sliceDoc(selected.from, selected.to));
     props.onStats({
-      ...all,
+      words: all.words,
+      characters: text.length,
       selectionWords: selection.words,
-      selectionCharacters: selection.characters,
+      selectionCharacters: target.state.sliceDoc(selected.from, selected.to).length,
+      readingMinutes: all.readingMinutes,
+      sections: sectionCounts(text)
+        .slice(0, 40)
+        .map((section) => ({ title: section.title, words: section.words })),
     });
   }
   const wrap = new Compartment();
@@ -101,6 +108,12 @@ export function SourceEditor(props: {
           ),
           extensions: [
             languageExtensions(w, props.latex, id),
+            qualityExtensions({
+              workspace: w,
+              latex: props.latex,
+              manuscript: props.manuscript,
+              fileId: id,
+            }),
             search({ top: true }),
             projectSearch.of(projectSearchHighlights(w.search.highlightQuery())),
             EditorView.updateListener.of((update) => {

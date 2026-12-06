@@ -3,7 +3,7 @@ import { relativePath, projectSnapshotSchema } from './project';
 export const referenceSchema = z
   .object({
     id: z.string().max(1500),
-    provider: z.enum(['local', 'arxiv', 'zotero']),
+    provider: z.enum(['local', 'arxiv', 'zotero', 'crossref', 'openalex', 'doi']),
     key: z.string().max(200),
     title: z.string().max(20000),
     authors: z.string().max(20000),

@@ -58,6 +58,13 @@ Loom is a local-first Electron application with four isolation layers:
 - Project paths are project-relative, reject `..`, backslashes, NUL and symlink
   traversal, and imports reject `.git` metadata.
 - Only one Loom instance may own the metadata database at a time.
+- Manuscript-tool commands are schema-checked in the preload, main process and
+  service. The renderer cannot choose a template destination; the native save
+  dialog owns that path. Review comments are bounded and stored under
+  `review:<projectId>` in the metadata database.
+- Builds have no wall-clock timer. The user can cancel, and the service process
+  supervisor owns the child process tree; short helper tools use bounded
+  timeouts so a broken tool cannot hang the workspace.
 
 ## Version history
 
@@ -105,8 +112,10 @@ preference changes, and shows progress without blocking editing.
 
 ## Persistence
 
-- `metadata.sqlite` (WAL, full sync): project records, search index, library,
-  preferences, build and agent recovery state.
+- `metadata.sqlite` (WAL, full sync): project records, full-text search index,
+  project library, preferences, build and agent recovery state, and review
+  comments under `review:<projectId>`. It contains manuscript text, so treat the
+  file as private as the project folder.
 - `history/history.sqlite` plus `history/blobs/`: content-addressed project
   checkpoints. A checkpoint stores file paths and SHA-256 hashes. A blob is
   written once and reused by every checkpoint that contains the same bytes.
@@ -117,7 +126,13 @@ preference changes, and shows progress without blocking editing.
   cleared explicitly when the user makes a conflict resolution authoritative.
 - `loom-crash.log` in the user-data directory: bounded, local, never uploaded.
 - `update-preferences.json`: daily-check setting, last check time and skipped
-  version. No update identifier or telemetry is stored.
+  version. No telemetry is stored. On packaged AppImage builds,
+  `electron-updater` may persist an anonymous updater identifier and send it only
+  to GitHub during an update check; see [DATA-FLOW.md](DATA-FLOW.md).
+- `review:<projectId>`: review comments anchored to PDF pages or source
+  locations. Comments are included in the portable archive and never uploaded.
+  The build manifest is stored with the build record and records tools, TeX
+  distribution, package versions and source hashes.
 
 ## Deliberate choices
 

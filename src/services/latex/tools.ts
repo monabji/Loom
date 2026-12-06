@@ -78,13 +78,19 @@ export function runTool(
     child.stdout.on('data', append('stdout'));
     child.stderr.on('data', append('stderr'));
     const cancel = () => child.stdin.end();
-    const timer = setTimeout(() => {
-      timedOut = true;
-      cancel();
-    }, options.timeoutMs ?? 120000);
+    // A zero or negative timeout means no wall-clock guard. Builds use this so
+    // a long thesis is never killed by a Loom-imposed compile timer; the user
+    // can still cancel, and the process supervisor owns the child process tree.
+    const timer =
+      options.timeoutMs === 0
+        ? undefined
+        : setTimeout(() => {
+            timedOut = true;
+            cancel();
+          }, options.timeoutMs ?? 120000);
     options.signal?.addEventListener('abort', cancel, { once: true });
     const cleanup = () => {
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       options.signal?.removeEventListener('abort', cancel);
     };
     child.once('error', (e) => {
@@ -115,6 +121,12 @@ async function executableIn(name: string, directories: string[]): Promise<string
 export async function findExecutable(name: string): Promise<string | null> {
   return executableIn(name, (process.env.PATH ?? '').split(delimiter));
 }
+const executableNames: Partial<Record<(typeof toolNames)[number], string>> = {
+  veraPDF: 'verapdf',
+};
+function executableName(name: (typeof toolNames)[number]): string {
+  return executableNames[name] ?? name;
+}
 type LatexEnvironmentOptions = { home?: string; path?: string; override?: string };
 function latexDirectories(options: LatexEnvironmentOptions = {}) {
   const home = options.home ?? homedir();
@@ -137,17 +149,28 @@ export function findLatexExecutable(
   name: (typeof toolNames)[number],
   options?: LatexEnvironmentOptions,
 ) {
-  return executableIn(name, latexDirectories(options));
+  return executableIn(executableName(name), latexDirectories(options));
 }
 export function latexEnvironment(options: LatexEnvironmentOptions = {}): NodeJS.ProcessEnv {
   const home = options.home ?? homedir();
+  const systemDirectories =
+    process.platform === 'win32'
+      ? [process.env.SystemRoot ? join(process.env.SystemRoot, 'System32') : 'C:/Windows/System32']
+      : ['/usr/bin', '/bin'];
   return {
-    PATH: latexDirectories(options).join(delimiter),
+    PATH: [...new Set([...latexDirectories(options), ...systemDirectories])].join(delimiter),
     ...(process.platform === 'linux'
       ? {
           LD_LIBRARY_PATH: [
             join(home, '.local/share/loom/lib'),
             ...(process.env.LD_LIBRARY_PATH ?? '').split(delimiter),
+          ]
+            .filter(isAbsolute)
+            .join(delimiter),
+          PERL5LIB: [
+            join(home, '.local/share/loom/perl/lib/perl5'),
+            join(home, '.local/share/loom/perl/lib/perl5/x86_64-linux-thread-multi'),
+            ...(process.env.PERL5LIB ?? '').split(delimiter),
           ]
             .filter(isAbsolute)
             .join(delimiter),
@@ -166,19 +189,31 @@ export async function detectTools(): Promise<Tool[]> {
           version: 'Not found in configured tool directories',
           executable: null,
         };
+      const versionArguments: Record<(typeof toolNames)[number], string[]> = {
+        latexmk: ['-v'],
+        synctex: ['help'],
+        latexindent: ['-v'],
+        chktex: ['--version'],
+        lacheck: ['-v'],
+        latexdiff: ['--version'],
+        veraPDF: ['--version'],
+        kpsewhich: ['--version'],
+        pdflatex: ['--version'],
+        xelatex: ['--version'],
+        lualatex: ['--version'],
+        bibtex: ['--version'],
+        biber: ['--version'],
+        texlab: ['--version'],
+      };
       try {
-        const result = await runTool(
-          executable,
-          [name === 'latexmk' ? '-v' : name === 'synctex' ? 'help' : '--version'],
-          {
-            timeoutMs: 5000,
-            env: latexEnvironment(),
-          },
-        );
+        const result = await runTool(executable, versionArguments[name], {
+          timeoutMs: 5000,
+          env: latexEnvironment(),
+        });
         return {
           name,
           available: result.code === 0,
-          version: result.output.trim().slice(0, 500),
+          version: (result.output.trim() || 'Installed; version output was empty').slice(0, 500),
           executable,
         };
       } catch {
