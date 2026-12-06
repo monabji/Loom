@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { relativePath } from './project';
+import { buildManifestSchema } from './manuscript';
 
 const id = z.string().min(1).max(80);
 export const toolNames = [
@@ -11,6 +12,12 @@ export const toolNames = [
   'biber',
   'synctex',
   'texlab',
+  'latexindent',
+  'chktex',
+  'lacheck',
+  'latexdiff',
+  'veraPDF',
+  'kpsewhich',
 ] as const;
 export const buildSettingsSchema = z
   .object({
@@ -19,6 +26,8 @@ export const buildSettingsSchema = z
     recipe: z.literal('latexmk'),
     autoBuild: z.boolean(),
     delayMs: z.number().int().min(750).max(10000),
+    draft: z.boolean().optional(),
+    magic: z.boolean().optional(),
   })
   .strict();
 export const defaultBuildSettings: BuildSettings = {
@@ -27,8 +36,29 @@ export const defaultBuildSettings: BuildSettings = {
   recipe: 'latexmk',
   autoBuild: true,
   delayMs: 1500,
+  draft: false,
+  magic: true,
 };
 export type BuildSettings = z.infer<typeof buildSettingsSchema>;
+export const recipeSchema = z
+  .object({
+    root: relativePath,
+    engine: z.enum(['pdflatex', 'xelatex', 'lualatex']),
+    bibliography: z.enum(['auto', 'bibtex', 'biber', 'none']),
+    options: z.array(z.string().max(200)).max(20),
+    source: z
+      .object({
+        root: z.string().max(500).nullable(),
+        program: z.string().max(500).nullable(),
+        bib: z.string().max(500).nullable(),
+        options: z.string().max(500).nullable(),
+      })
+      .strict(),
+    magic: z.boolean(),
+    notes: z.array(z.string().max(500)).max(20),
+  })
+  .strict();
+export type Recipe = z.infer<typeof recipeSchema>;
 export const portableBuildSchema = z
   .object({ version: z.literal(1), root: relativePath, settings: buildSettingsSchema })
   .strict();
@@ -71,6 +101,7 @@ export const buildRecordSchema = z
     tools: z.array(toolSchema),
     hasPdf: z.boolean(),
     hasSynctex: z.boolean(),
+    manifest: buildManifestSchema.optional(),
   })
   .strict();
 export type BuildRecord = z.infer<typeof buildRecordSchema>;
@@ -82,6 +113,7 @@ export const buildStateSchema = z
     current: buildRecordSchema.nullable(),
     successful: buildRecordSchema.nullable(),
     queued: z.boolean(),
+    recipe: recipeSchema.optional(),
   })
   .strict();
 export type BuildState = z.infer<typeof buildStateSchema>;
@@ -122,6 +154,7 @@ export const latexCommandSchema = z.discriminatedUnion('type', [
     })
     .strict(),
   z.object({ type: z.literal('structure'), projectId: id }).strict(),
+  z.object({ type: z.literal('recipe'), projectId: id }).strict(),
 ]);
 export type LatexCommand = z.infer<typeof latexCommandSchema>;
 export const completionSchema = z
@@ -170,6 +203,7 @@ export const latexValueSchema = z.discriminatedUnion('kind', [
   z
     .object({ kind: z.literal('structure'), items: z.array(structureItemSchema).max(2000) })
     .strict(),
+  z.object({ kind: z.literal('recipe'), recipe: recipeSchema }).strict(),
   z.object({ kind: z.literal('export'), cancelled: z.boolean() }).strict(),
 ]);
 export type LatexValue = z.infer<typeof latexValueSchema>;

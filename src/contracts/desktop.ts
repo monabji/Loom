@@ -18,6 +18,16 @@ import {
   type HistoryCommand,
   type HistoryResult,
 } from './history';
+import {
+  manuscriptCommandSchema,
+  manuscriptExportRequestSchema,
+  manuscriptExportResultSchema,
+  manuscriptResultSchema,
+  type ManuscriptCommand,
+  type ManuscriptExportRequest,
+  type ManuscriptExportResult,
+  type ManuscriptResult,
+} from './manuscript';
 import { type UpdateCommand, type UpdateResult, type UpdateState } from './update';
 
 export const channels = {
@@ -43,6 +53,9 @@ export const channels = {
   exportPdf: 'loom:latex:export',
   openDiagnostics: 'loom:app:open-diagnostics',
   history: 'loom:history:command',
+  manuscript: 'loom:manuscript:command',
+  manuscriptExport: 'loom:manuscript:export',
+  manuscriptTemplate: 'loom:manuscript:template',
   update: 'loom:update:command',
   updateEvent: 'loom:update:event',
 } as const;
@@ -140,6 +153,9 @@ export interface LoomDesktop {
   onAgentInterrupted(listener: (event: AgentInterrupted) => void): () => void;
   openDiagnostics(): Promise<void>;
   history(command: HistoryCommand): Promise<HistoryResult>;
+  manuscript(command: ManuscriptCommand): Promise<ManuscriptResult>;
+  exportManuscript(request: ManuscriptExportRequest): Promise<ManuscriptExportResult>;
+  chooseTemplate(templateId: string): Promise<ProjectResult>;
   update(command: UpdateCommand): Promise<UpdateResult>;
   onUpdateEvent(listener: (state: UpdateState) => void): () => void;
 }
@@ -163,6 +179,13 @@ export const serviceMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('git-result'), id: z.string(), result: gitResultSchema }).strict(),
   z
     .object({ type: z.literal('history-result'), id: z.string(), result: historyResultSchema })
+    .strict(),
+  z
+    .object({
+      type: z.literal('manuscript-result'),
+      id: z.string(),
+      result: manuscriptResultSchema,
+    })
     .strict(),
   z
     .object({ type: z.literal('project-context'), projectId: z.string(), path: z.string() })
