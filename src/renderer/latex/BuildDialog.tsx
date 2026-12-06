@@ -183,7 +183,7 @@ export function BuildDialog(props: {
               max="10"
               step="0.25"
               value={settings().delayMs / 1000}
-              onChange={(e) =>
+              onInput={(e) =>
                 patch({
                   delayMs: Math.round(
                     Math.max(750, Math.min(10000, Number(e.currentTarget.value) * 1000 || 1500)),

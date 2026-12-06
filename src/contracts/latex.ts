@@ -25,7 +25,7 @@ export const defaultBuildSettings: BuildSettings = {
   engine: 'pdflatex',
   bibliography: 'auto',
   recipe: 'latexmk',
-  autoBuild: false,
+  autoBuild: true,
   delayMs: 1500,
 };
 export type BuildSettings = z.infer<typeof buildSettingsSchema>;

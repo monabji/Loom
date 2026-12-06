@@ -86,6 +86,17 @@ it('keeps build state through fresh project snapshots and ignores results from a
   await request;
   expect(latex.state()).toBeNull();
 });
+it('updates the PDF by default after the configured typing pause', async () => {
+  const { latex, pending, request } = session();
+  await Promise.resolve();
+  pending[0].resolve(result(state));
+  await Promise.resolve();
+  expect(defaultBuildSettings.autoBuild).toBe(true);
+  expect(request.mock.calls.filter(([isCommand]) => isCommand.type === 'build')).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(defaultBuildSettings.delayMs + 100);
+  expect(request.mock.calls.filter(([isCommand]) => isCommand.type === 'build')).toHaveLength(1);
+  expect(latex.error()).toBe('');
+});
 it('debounces actual source revisions without resetting its timer on status polling', async () => {
   const { latex, pending, setProject, request } = session();
   await Promise.resolve();

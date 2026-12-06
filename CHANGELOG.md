@@ -16,6 +16,11 @@ All notable changes to Loom are recorded here. The format follows [Keep a Change
 - Source upload from the sidebar Files toolbar. Uploaded references and images are copied into the paper and attached to the current agent request, so the author can name them directly in a prompt.
 - A [trademark policy](TRADEMARK.md) covering use of the Loom name, logo and app icon in distributed builds. The GPL does not grant trademark rights; distributed forks must use their own branding.
 
+### Fixed
+
+- The PDF preview now updates after a typing pause by default. Automatic updates recover when a previous build or save was busy, and a PDF that already matches the source is not rebuilt unnecessarily.
+- Changing the PDF update delay takes effect immediately instead of waiting for the field to lose focus.
+
 ## [0.2.1] - 2026-12-05
 
 ### Fixed

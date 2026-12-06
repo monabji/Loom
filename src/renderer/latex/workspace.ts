@@ -200,19 +200,44 @@ export function createLatexWorkspace(
       setBusy(false);
     }
   }
+  const buildSignal = createMemo(() => {
+    const current = state();
+    return [
+      current?.current?.status ?? '',
+      current?.queued ? 1 : 0,
+      current?.successful?.id ?? '',
+      current?.successful?.revision ?? '',
+    ].join('\0');
+  });
   const autoIntent = createMemo(() => {
-    const revision = projects.project()?.sourceRevision,
+    const project = projects.project(),
+      revision = project?.sourceRevision,
       settings = state()?.settings,
-      edit = projects.editVersion?.() ?? 0;
+      edit = projects.editVersion?.() ?? 0,
+      root = project?.files.find((file) => file.id === project.rootId && !file.deleted)?.path ?? '';
     return revision && settings?.autoBuild && !mainChoiceRequired()
-      ? `${revision}:${settings.delayMs}:${edit}`
+      ? [
+          revision,
+          settings.delayMs,
+          edit,
+          dirty() ? 1 : 0,
+          settings.engine,
+          settings.bibliography,
+          root,
+          buildSignal(),
+        ].join('\0')
       : '';
   });
   createEffect(() => {
     const intent = autoIntent();
     if (!intent) return;
-    const [revision, delay] = intent.split(':');
+    const [revision, delay] = intent.split('\0');
     if (revision === requestedRevision && !untrack(dirty)) return;
+    // Nothing to do when the retained PDF already matches the source and settings.
+    if (untrack(() => !!state()?.successful && !stale())) return;
+    // A build in flight will trigger this effect again when it settles; edits made
+    // during the build must not be dropped just because the first timer was busy.
+    if (untrack(() => running() || !!state()?.queued) || busy()) return;
     const timer = setTimeout(() => void compile(false, true), Number(delay));
     onCleanup(() => clearTimeout(timer));
   });

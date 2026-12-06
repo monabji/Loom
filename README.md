@@ -16,7 +16,7 @@ Download the latest AppImage from [GitHub Releases](https://github.com/monabji/L
 ## What Loom does
 
 - Edits multi-file LaTeX projects with tabs, quick open, a command palette and a source outline.
-- Builds PDFs locally with `latexmk` and moves between source and preview with SyncTeX.
+- Builds PDFs locally with `latexmk` and moves between source and preview with SyncTeX. The PDF updates after you pause typing by default.
 - Searches arXiv, the project bibliography and an optional local Zotero library. Inserts citations and edits BibTeX beside the paper.
 - Uploads reference PDFs, text and images into the paper from the Files toolbar and attaches them to the agent request.
 - Checks GitHub Releases for updates, reports when the installed build is current and installs AppImage updates after confirmation.

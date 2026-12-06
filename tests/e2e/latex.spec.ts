@@ -578,10 +578,11 @@ test.describe('live Phase 3 Electron workflow', () => {
   test('continuous typing with slow save acknowledgements stays quiet and updates after a pause', async () => {
     await dimensions(1440, 960);
     await openExample();
+    await waitPdf();
     await page.locator('.build-status').click();
     const modal = page.getByRole('dialog', { name: 'PDF settings' });
     await expect(modal.getByLabel('Update the PDF as I write')).toBeEnabled();
-    await modal.getByLabel('Update the PDF as I write').check();
+    await expect(modal.getByLabel('Update the PDF as I write')).toBeChecked();
     await modal.getByText('Advanced settings', { exact: true }).click();
     await modal.getByLabel('Pause before updating (seconds)').fill('0.75');
     await modal.getByRole('button', { name: 'Save changes', exact: true }).click();
