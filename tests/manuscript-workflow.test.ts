@@ -9,6 +9,7 @@ import { MetadataStore } from '../src/services/project/store';
 import { HistoryStore } from '../src/services/project/history';
 import { BuildService } from '../src/services/latex/builds';
 import { ManuscriptService } from '../src/services/manuscript/service';
+import { manuscriptValueSchema } from '../src/contracts/manuscript';
 
 let directory: string;
 let store: MetadataStore;
@@ -79,6 +80,28 @@ describe('manuscript workflow', () => {
     expect(() => revertHunks('changed\ntext', patch, [0])).toThrow(
       /changed after the diff was prepared/i,
     );
+  });
+
+  it('returns an assistant brief when a venue switch has missing structure', async () => {
+    const id = projects.snapshot().id;
+    await writeFile(
+      join(root, 'main.tex'),
+      '\\section{Introduction}\nDraft text without a preamble.\n',
+    );
+    await projects.refresh();
+    const blocked = await service.command({
+      type: 'venue-preview',
+      projectId: id,
+      templateId: 'ieee-conference',
+    });
+    expect(blocked.kind).toBe('venue-blocked');
+    if (blocked.kind !== 'venue-blocked') return;
+    expect(blocked.path).toBe('main.tex');
+    expect(blocked.blockers.map((blocker) => blocker.id)).toEqual(['documentclass', 'document']);
+    expect(blocked.brief).toContain('Complete the venue switch to IEEE conference (IEEE)');
+    expect(blocked.brief).toContain('\\documentclass[conference]{IEEEtran}');
+    expect(blocked.brief).toContain('% TODO:');
+    expect(manuscriptValueSchema.parse(blocked).kind).toBe('venue-blocked');
   });
 
   it('previews a venue switch and checks template compliance', async () => {

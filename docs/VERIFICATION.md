@@ -23,16 +23,16 @@ found 0 vulnerabilities
 ```text
 $ npm test
  Test Files  50 passed | 12 skipped (62)
-      Tests  445 passed | 36 skipped (481)
+      Tests  450 passed | 36 skipped (486)
 ```
 
 New suites:
 
 - `tests/prose-domain.test.ts` — 27 tests for masking, counts, sections, spelling, grammar and hover targets.
-- `tests/latex-quality-domain.test.ts` — 35 tests for magic recipes, LaTeX/BibTeX lint, reference lookup parsing and venue switching.
+- `tests/latex-quality-domain.test.ts` — 39 tests for magic recipes, LaTeX/BibTeX lint, reference lookup parsing, venue switching and assistant repair planning.
 - `tests/manuscript-services.test.ts` — 8 tests for templates, quality, PDF annotations, comments and checkpoint revisions.
 - `tests/submission-service.test.ts` — 6 tests for arXiv preflight/archive, `.bbl`, manifest, accessibility and no-build fallback.
-- `tests/manuscript-workflow.test.ts` — 6 tests for venue preview, template compliance, revision apply, Crossref and Better BibTeX lookup, and portable archive.
+- `tests/manuscript-workflow.test.ts` — 7 tests for venue preview, blocked-switch assistant briefs, template compliance, revision apply, Crossref and Better BibTeX lookup, and portable archive.
 - `tests/manuscript-regressions.test.ts` — 6 tests for one-line BibTeX, root-relative paths, verbatim masking, typographic punctuation, BibTeX escaping and multi-figure compliance.
 - `tests/manuscript-tools-live.test.ts` — 2 opt-in tests for live latexindent/chktex/latexdiff/kpsewhich.
 - `tests/manuscript-accessibility-live.test.ts` — 2 opt-in tests for a real LuaLaTeX PDF/UA-2 build, veraPDF and an arXiv bundle.
@@ -100,6 +100,7 @@ message; the app does not download Java or veraPDF on its own.
 ```text
 $ npm run test:e2e
   80 passed
+   1 flaky (passed on retry)
   17 skipped
    0 failed
 ```
@@ -113,14 +114,15 @@ text layer renders through `getTextContent()`. `tests/e2e/agent.spec.ts` passed
 four consecutive repeat runs after the fix. New end-to-end coverage that passes:
 
 - `manuscript studio exposes local quality, templates and privacy`
+- `venue switch offers the assistant when the manuscript is incomplete`
 - `native template creation writes a real project through the service bridge`
 - `portable archive and build manifest export through the native save dialog`
 
 The desktop isolation test also asserts the exact preload API list, including
 `manuscript`, `exportManuscript` and `chooseTemplate`. The studio test passed
 five consecutive repeat runs after the project-snapshot reset fix. The full
-suite (80 passed) and the studio/template/portable tests are green after the
-review fixes.
+suite (80 passed, 1 flaky passed on retry) and the studio/template/venue/portable
+tests are green after the review fixes.
 
 ## Release integrity
 

@@ -16,7 +16,7 @@ import {
   parseOpenAlex,
   stableCitationKey,
 } from '../../domain/referencesQuality';
-import { switchVenue } from '../../domain/venue';
+import { switchVenue, venueSwitchPlan } from '../../domain/venue';
 
 export class ManuscriptService {
   private quality: QualityService;
@@ -150,12 +150,22 @@ export class ManuscriptService {
       }
       case 'venue-preview': {
         const context = await this.projects.run(() => this.context(command.projectId));
-        const result = switchVenue(
-          context.files
-            .filter((file) => file.text !== null && file.diskKind === 'text')
-            .map((file) => ({ path: file.path, text: file.text! })),
-          command.templateId,
-        );
+        const files = context.files
+          .filter((file) => file.text !== null && file.diskKind === 'text')
+          .map((file) => ({ path: file.path, text: file.text! }));
+        const plan = venueSwitchPlan(files, command.templateId);
+        if (plan.blockers.length) {
+          return {
+            kind: 'venue-blocked' as const,
+            templateId: command.templateId,
+            templateName: plan.template.name,
+            venue: plan.template.venue,
+            path: plan.path,
+            blockers: plan.blockers,
+            brief: plan.brief,
+          };
+        }
+        const result = switchVenue(files, command.templateId);
         return {
           kind: 'venue' as const,
           templateId: command.templateId,

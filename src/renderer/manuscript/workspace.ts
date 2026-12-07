@@ -31,6 +31,7 @@ export type LookupResult = {
   destination: string;
   message: string;
 };
+type VenueBlocked = Extract<ManuscriptValue, { kind: 'venue-blocked' }>;
 
 export function createManuscriptWorkspace(
   projects: ProjectWorkspace,
@@ -72,6 +73,7 @@ export function createManuscriptWorkspace(
     next: string;
     notes: string[];
   } | null>(null);
+  const [venueBlock, setVenueBlock] = createSignal<VenueBlocked | null>(null);
   const [busy, setBusy] = createSignal('');
   const [pendingBusy, setPendingBusy] = createSignal(0);
   const [error, setError] = createSignal('');
@@ -257,15 +259,23 @@ export function createManuscriptWorkspace(
       { type: 'venue-preview', projectId: projectId(), templateId },
       'Preparing venue switch…',
     );
-    if (value?.kind === 'venue') setVenue(value);
+    if (value?.kind === 'venue') {
+      setVenueBlock(null);
+      setVenue(value);
+    }
+    if (value?.kind === 'venue-blocked') {
+      setVenue(null);
+      setVenueBlock(value);
+    }
   }
-  async function applyVenue() {
+  async function applyVenue(): Promise<boolean> {
     const preview = venue();
-    if (!preview) return;
+    if (!preview) return false;
     const template = templates().find((entry) => entry.id === preview.templateId);
     const applied = await applyRevision(preview.path, preview.expected, preview.next);
-    if (!applied) return;
+    if (!applied) return false;
     setVenue(null);
+    setVenueBlock(null);
     if (template && latex.state()) {
       await latex.configure({
         ...latex.state()!.settings,
@@ -275,6 +285,7 @@ export function createManuscriptWorkspace(
       });
     }
     report('Venue switch applied. Review the author block and venue checklist, then compile.');
+    return true;
   }
   async function loadSubmission() {
     const value = await request(
@@ -478,6 +489,7 @@ export function createManuscriptWorkspace(
       setLookup(null);
       setManifest(null);
       setVenue(null);
+      setVenueBlock(null);
       setTemplateChecks(null);
       setPendingBusy(0);
       setBusy('');
@@ -522,6 +534,8 @@ export function createManuscriptWorkspace(
     manifest,
     venue,
     setVenue,
+    venueBlock,
+    setVenueBlock,
     busy,
     error,
     setError,

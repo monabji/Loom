@@ -12,7 +12,7 @@ import {
 } from '../src/domain/referencesQuality';
 import { magicComments, resolveRecipe, type ResolveInput } from '../src/domain/recipes';
 import { templateById } from '../src/domain/templates';
-import { switchVenue } from '../src/domain/venue';
+import { switchVenue, venueSwitchPlan } from '../src/domain/venue';
 
 function document(body: string): string {
   return `\\documentclass{article}\n\\begin{document}\n${body}\n\\end{document}\n`;
@@ -759,5 +759,43 @@ describe('switchVenue', () => {
   it('rejects unknown venues and projects without a main .tex', () => {
     expect(() => switchVenue(articleFiles(), 'not-a-venue')).toThrow('not available');
     expect(() => switchVenue([{ path: 'notes.txt', text: 'x' }], 'article')).toThrow('main .tex');
+  });
+});
+
+describe('venueSwitchPlan', () => {
+  const articleFiles = () => templateById('article')!.files.map((file) => ({ ...file }));
+
+  it('accepts a manuscript that already has a document class and body', () => {
+    const plan = venueSwitchPlan(articleFiles(), 'acm-sigconf');
+    expect(plan.path).toBe('main.tex');
+    expect(plan.blockers).toEqual([]);
+    expect(plan.brief).toContain('Complete the venue switch to ACM SIGCONF (ACM)');
+  });
+
+  it('explains missing structure and prepares an assistant brief', () => {
+    const plan = venueSwitchPlan(
+      [{ path: 'main.tex', text: '\\section{Introduction}\nDraft text.\n' }],
+      'ieee-conference',
+    );
+    expect(plan.blockers.map((blocker) => blocker.id)).toEqual(['documentclass', 'document']);
+    expect(plan.brief).toContain('No document class');
+    expect(plan.brief).toContain('No document body');
+    expect(plan.brief).toContain('\\documentclass[conference]{IEEEtran}');
+    expect(plan.brief).toContain('\\usepackage{cite}');
+    expect(plan.brief).toContain('Index Terms present');
+    expect(plan.brief).toContain('Do not invent authors');
+    expect(plan.brief).toContain('% TODO:');
+  });
+
+  it('reports a project without a main .tex and still builds a brief', () => {
+    const plan = venueSwitchPlan([{ path: 'notes.txt', text: 'x' }], 'article');
+    expect(plan.path).toBeNull();
+    expect(plan.blockers.map((blocker) => blocker.id)).toEqual(['source']);
+    expect(plan.brief).toContain('No main .tex file was found');
+    expect(plan.brief).toContain('Create one or choose the manuscript entry point');
+  });
+
+  it('rejects an unknown venue before proposing anything', () => {
+    expect(() => venueSwitchPlan(articleFiles(), 'not-a-venue')).toThrow('not available');
   });
 });

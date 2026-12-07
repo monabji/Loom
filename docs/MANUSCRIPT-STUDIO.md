@@ -71,6 +71,8 @@ The destination must not exist. If creation fails, Loom removes the partial fold
 
 The body is preserved. Author blocks, abstracts, keywords, declarations and bibliography style are **not** migrated, and existing section files are not replaced. Treat the switch as a starting point, then compile and fix the front matter. **Check compliance** tests the current main file for the document class, IEEE/ACM abstract and keywords, bibliography declaration, accessible metadata and title/author; it is a quick structural check, not a full venue audit, and page limits are not enforced.
 
+If the main file has no `\documentclass` or no `\begin{document}`, Loom stops before editing and lists the missing pieces. Choose **Complete with assistant** to hand the assistant a prepared brief with the target class, packages, engine and venue checklist; it adds the missing structure, applies the switch and compiles. After a normal preview, **Apply and finish with assistant** applies the reviewed diff and asks the assistant to complete the venue front matter. After **Check compliance**, **Fix missing requirements with assistant** turns failed or warning checks into a repair brief. The assistant uses only data already in the manuscript, marks genuine gaps with `% TODO:` comments, and never sends a request automatically — review the draft before sending.
+
 ## Submission
 
 Open **Submission** after a successful compile. The preflight checks the main document, archive layout, figures, `\input` files, declared `.bib` files, citation keys, retraction flags, required reference fields, shell escapes, private files and archive size. It prefers the last successful build snapshot, so the bundle matches the PDF and contains the generated `.bbl`.

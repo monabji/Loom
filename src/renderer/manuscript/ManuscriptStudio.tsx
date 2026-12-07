@@ -29,6 +29,39 @@ const tabs: Array<{ id: StudioTab; label: string; icon: IconName }> = [
   { id: 'privacy', label: 'Privacy', icon: 'shieldCheck' },
 ];
 
+type TemplateCheck = {
+  id: string;
+  label: string;
+  status: 'pass' | 'warn' | 'fail' | 'info';
+  detail: string;
+};
+
+function venueFinishBrief(template: ManuscriptTemplate, notes: string[]): string {
+  return [
+    `Finish the venue-specific details after Loom applied the ${template.name} (${template.venue}) switch.`,
+    notes.length ? `Loom notes:\n${notes.map((note) => `- ${note}`).join('\n')}` : '',
+    `Venue requirements:\n${template.compliance.map((item) => `- ${item}`).join('\n')}`,
+    `Inspect the current manuscript and complete the title and author block, abstract, keywords or index terms, declarations and bibliography style required by ${template.venue}.`,
+    'Use only data already present in the manuscript. Do not invent authors, affiliations, results, references or acknowledgements; mark genuine gaps with a "% TODO:" comment for me to fill.',
+    'Preserve all scientific content and section files, fix any compile errors, build the PDF, and explain every change.',
+  ]
+    .filter(Boolean)
+    .join('\n\n');
+}
+
+function venueComplianceBrief(template: ManuscriptTemplate, checks: TemplateCheck[]): string {
+  const missing = checks.filter((check) => check.status === 'fail' || check.status === 'warn');
+  return [
+    `Complete the ${template.name} (${template.venue}) requirements for this manuscript.`,
+    `Loom's compliance check reported:\n${missing
+      .map((check) => `- ${check.label} (${check.status}): ${check.detail}`)
+      .join('\n')}`,
+    `Venue requirements:\n${template.compliance.map((item) => `- ${item}`).join('\n')}`,
+    'Inspect the manuscript and add only the missing pieces. Use data already in the project; do not invent authors, affiliations, results, references or acknowledgements. Mark genuine gaps with a "% TODO:" comment for me to fill.',
+    'Fix any compile errors caused by the change, build the PDF, and explain every edit.',
+  ].join('\n\n');
+}
+
 export function ManuscriptStudio(props: {
   studio: ManuscriptWorkspace;
   projects: ProjectWorkspace;
@@ -99,12 +132,30 @@ export function ManuscriptStudio(props: {
           : (current + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
     switchTab(tabs[next]!.id);
   }
+  async function applyVenueAndAsk() {
+    const preview = props.studio.venue();
+    if (!preview) return;
+    const template = props.studio.templates().find((entry) => entry.id === preview.templateId);
+    const applied = await props.studio.applyVenue();
+    if (applied && template) props.askAgent(venueFinishBrief(template, preview.notes));
+  }
   createEffect(() => {
     const id = props.studio.tab();
     requestAnimationFrame(() =>
       document
         .querySelector<HTMLElement>(`[data-studio-tab="${id}"]`)
         ?.scrollIntoView({ block: 'nearest', inline: 'nearest' }),
+    );
+  });
+  createEffect(() => {
+    const visible =
+      props.studio.tab() === 'templates' &&
+      (props.studio.venueBlock() !== null || props.studio.venue() !== null);
+    if (!visible) return;
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>('.studio-venue-block, [data-venue-preview]')
+        ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }),
     );
   });
   async function prepareRevision(path: string) {
@@ -483,18 +534,63 @@ export function ManuscriptStudio(props: {
                 </section>
               </Match>
               <Match when={props.studio.tab() === 'templates'}>
-                <TemplatesPanel
-                  templates={props.studio.templates()}
-                  busy={props.studio.busy() !== ''}
-                  canSwitch={!!props.projects.project()}
-                  checks={props.studio.templateChecks()}
-                  onCreate={(id) => void props.studio.createFromTemplate(id)}
-                  onSwitch={(id) => void props.studio.previewVenue(id)}
-                  onCheck={(id) => void props.studio.checkTemplate(id)}
-                />
+                <Show when={props.studio.venueBlock()}>
+                  {(blocked) => (
+                    <section
+                      class="studio-venue-block"
+                      role="alert"
+                      aria-label="Venue switch needs attention"
+                    >
+                      <div class="studio-preview-head">
+                        <div>
+                          <strong>Venue switch needs a few pieces</strong>
+                          <p class="muted">
+                            Loom stopped before editing anything. The assistant can fill the gaps
+                            and finish the switch to {blocked().templateName}.
+                          </p>
+                        </div>
+                        <span class="studio-chip">{blocked().venue}</span>
+                      </div>
+                      <ul class="studio-checks compact">
+                        <For each={blocked().blockers}>
+                          {(blocker) => (
+                            <li class="warn">
+                              <Icon name="warning" size={14} />
+                              <div>
+                                <strong>{blocker.label}</strong>
+                                <p>{blocker.detail}</p>
+                              </div>
+                            </li>
+                          )}
+                        </For>
+                      </ul>
+                      <div class="studio-inline-actions">
+                        <button
+                          class="primary-button"
+                          onClick={() => props.askAgent(blocked().brief)}
+                        >
+                          Complete with assistant
+                        </button>
+                        <button
+                          class="secondary-button"
+                          disabled={props.studio.busy() !== ''}
+                          onClick={() => void props.studio.previewVenue(blocked().templateId)}
+                        >
+                          Retry switch
+                        </button>
+                        <button
+                          class="secondary-button"
+                          onClick={() => props.studio.setVenueBlock(null)}
+                        >
+                          Dismiss
+                        </button>
+                      </div>
+                    </section>
+                  )}
+                </Show>
                 <Show when={props.studio.venue()}>
                   {(preview) => (
-                    <div class="studio-format-preview">
+                    <div class="studio-format-preview" data-venue-preview>
                       <div class="studio-preview-head">
                         <div>
                           <strong>Venue switch preview</strong>
@@ -522,6 +618,9 @@ export function ManuscriptStudio(props: {
                         >
                           Apply venue switch
                         </button>
+                        <button class="secondary-button" onClick={() => void applyVenueAndAsk()}>
+                          Apply and finish with assistant
+                        </button>
                         <button
                           class="secondary-button"
                           onClick={() => props.studio.setVenue(null)}
@@ -532,6 +631,16 @@ export function ManuscriptStudio(props: {
                     </div>
                   )}
                 </Show>
+                <TemplatesPanel
+                  templates={props.studio.templates()}
+                  busy={props.studio.busy() !== ''}
+                  canSwitch={!!props.projects.project()}
+                  checks={props.studio.templateChecks()}
+                  onCreate={(id) => void props.studio.createFromTemplate(id)}
+                  onSwitch={(id) => void props.studio.previewVenue(id)}
+                  onCheck={(id) => void props.studio.checkTemplate(id)}
+                  onAskAgent={props.askAgent}
+                />
               </Match>
               <Match when={props.studio.tab() === 'submission'}>
                 <SubmissionPanel
@@ -1083,17 +1192,21 @@ function TemplatesPanel(props: {
   canSwitch: boolean;
   checks: {
     templateId: string;
-    checks: Array<{
-      id: string;
-      label: string;
-      status: 'pass' | 'warn' | 'fail' | 'info';
-      detail: string;
-    }>;
+    checks: TemplateCheck[];
   } | null;
   onCreate: (id: string) => void;
   onSwitch: (id: string) => void;
   onCheck: (id: string) => void;
+  onAskAgent: (instruction: string) => void;
 }) {
+  function fixChecks(template: ManuscriptTemplate) {
+    const checks = props.checks;
+    if (!checks || checks.templateId !== template.id) return;
+    const missing = checks.checks.filter(
+      (check) => check.status === 'fail' || check.status === 'warn',
+    );
+    if (missing.length) props.onAskAgent(venueComplianceBrief(template, missing));
+  }
   return (
     <section class="studio-section">
       <div class="studio-section-head">
@@ -1198,6 +1311,19 @@ function TemplatesPanel(props: {
                         )}
                       </For>
                     </ul>
+                    <Show
+                      when={props.checks!.checks.some(
+                        (check) => check.status === 'fail' || check.status === 'warn',
+                      )}
+                    >
+                      <button
+                        class="text-button"
+                        disabled={props.busy}
+                        onClick={() => fixChecks(template)}
+                      >
+                        Fix missing requirements with assistant
+                      </button>
+                    </Show>
                   </Show>
                 </Show>
               </article>

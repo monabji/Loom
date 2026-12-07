@@ -1344,12 +1344,62 @@ test('manuscript studio exposes local quality, templates and privacy', async () 
   await studio.getByRole('tab', { name: 'Templates' }).click();
   await expect(studio.getByRole('heading', { name: 'IEEE conference' })).toBeVisible();
   await expect(studio.getByText('Accessible article (PDF/UA-2)')).toBeVisible();
+  const ieeeCard = studio
+    .locator('.studio-template-card')
+    .filter({ hasText: 'IEEE conference' })
+    .first();
+  await ieeeCard.getByRole('button', { name: 'Check compliance' }).click();
+  await expect(
+    ieeeCard.getByRole('button', { name: 'Fix missing requirements with assistant' }),
+  ).toBeVisible();
 
   await studio.getByRole('tab', { name: 'Privacy' }).click();
   await expect(studio.getByText('0 telemetry endpoints')).toBeVisible();
   await expect(studio.getByRole('button', { name: 'Export portable archive' })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(studio).not.toBeVisible();
+});
+
+test('venue switch offers the assistant when the manuscript is incomplete', async () => {
+  await dimensions(1440, 960);
+  const folder = join(userData, 'incomplete-venue-project');
+  await mkdir(folder);
+  await writeFile(
+    join(folder, 'main.tex'),
+    '\\section{Introduction}\nDraft text without a document class.\n',
+  );
+  await desktop.evaluate(({ dialog }, path) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] });
+  }, folder);
+  await page
+    .getByRole('button', { name: /^(Open or create project|More options)$/, exact: true })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'Projects', exact: true })
+    .getByRole('button', { name: 'Open folder', exact: true })
+    .click();
+  await expect(page.getByRole('textbox', { name: 'LaTeX source editor' })).toContainText(
+    'Draft text without a document class.',
+  );
+
+  await page.keyboard.press('Control+Shift+M');
+  const studio = page.getByRole('dialog', { name: 'Manuscript studio' });
+  await studio.getByRole('tab', { name: 'Templates' }).click();
+  const card = studio
+    .locator('.studio-template-card')
+    .filter({ hasText: 'IEEE conference' })
+    .first();
+  await card.getByRole('button', { name: 'Switch this paper' }).click();
+  const blocked = studio.getByRole('alert', { name: 'Venue switch needs attention' });
+  await expect(blocked).toBeVisible();
+  await expect(blocked).toContainText('No document class');
+  await expect(blocked).toContainText('No document body');
+  await blocked.getByRole('button', { name: 'Complete with assistant' }).click();
+  await expect(studio).not.toBeVisible();
+  const prompt = page.getByRole('textbox', { name: 'Ask about your paper' });
+  await expect(prompt).toBeVisible();
+  await expect(prompt).toHaveValue(/Complete the venue switch to IEEE conference/);
+  await expect(prompt).toHaveValue(/Do not invent authors/);
 });
 
 test('native template creation writes a real project through the service bridge', async () => {
