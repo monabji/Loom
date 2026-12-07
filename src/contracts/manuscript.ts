@@ -120,6 +120,15 @@ export const submissionCheckSchema = z
   .strict();
 export type SubmissionCheck = z.infer<typeof submissionCheckSchema>;
 
+export const venueBlockerSchema = z
+  .object({
+    id: z.enum(['source', 'documentclass', 'document']),
+    label: z.string().max(200),
+    detail: z.string().max(1000),
+  })
+  .strict();
+export type VenueBlocker = z.infer<typeof venueBlockerSchema>;
+
 export const buildManifestSchema = z
   .object({
     version: z.literal(1),
@@ -357,6 +366,17 @@ export const manuscriptValueSchema = z.discriminatedUnion('kind', [
       expected: z.string().max(8 * 1024 * 1024),
       next: z.string().max(8 * 1024 * 1024),
       notes: z.array(z.string().max(500)).max(30),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('venue-blocked'),
+      templateId: z.string().max(80),
+      templateName: z.string().max(200),
+      venue: z.string().max(200),
+      path: relativePath.nullable(),
+      blockers: z.array(venueBlockerSchema).min(1).max(10),
+      brief: z.string().max(8000),
     })
     .strict(),
   z

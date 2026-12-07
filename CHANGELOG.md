@@ -13,7 +13,7 @@ All notable changes to Loom are recorded here. The format follows [Keep a Change
 - `latexindent` formatting with a side-by-side preview and a safe built-in formatter fallback; `chktex` and `lacheck` integration when installed.
 - Built-in LaTeX lint for duplicate labels, undefined references, unresolved citations, missing figures or inputs, unbalanced braces/environments, Unicode with pdfLaTeX, missing alt text and deprecated switches.
 - TeX magic comments: `% !TEX root`, `% !TEX program`, `% !TEX options`, `% !BIB program`, with an effective-recipe panel and unsafe-option filtering.
-- Draft builds, a venue template gallery (IEEE, ACM, Elsevier, Springer Nature, Nature-style, report/memoir thesis, accessible article and clean article), live compliance checks and a reviewable venue switch.
+- Draft builds, a venue template gallery (IEEE, ACM, Elsevier, Springer Nature, Nature-style, report/memoir thesis, accessible article and clean article), live compliance checks and a reviewable venue switch. When a switch cannot run because the manuscript is missing a document class or body, Loom prepares an assistant brief to fill the gaps and finish the switch.
 - One-click arXiv submission ZIP built from the compiled snapshot, including `.bbl` and figures and excluding generated/private files, with preflight checks.
 - Accessible PDF preset: LuaLaTeX, `\DocumentMetadata`, PDF/UA-2, tagging and language checks, alt-text audit and optional veraPDF validation.
 - Reproducible build manifest: Loom, OS, engine, TeX distribution, tool and package versions, source revision and SHA-256 hashes for every input.

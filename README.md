@@ -23,7 +23,7 @@ Download the latest AppImage from [GitHub Releases](https://github.com/monabji/L
 - Hovers equations with KaTeX and previews labels, references and citation records — including retraction warnings.
 - Formats with `latexindent` when installed, or with a safe built-in formatter, and previews the diff before applying.
 - Searches arXiv, the project bibliography and an optional local Zotero/Better BibTeX library. Inserts citations and edits BibTeX beside the paper. Reference lint checks DOIs, required fields, duplicates, retractions and orphan citations; Crossref/OpenAlex lookup names the service before sending a query.
-- Starts projects from IEEE, ACM, Elsevier, Springer Nature, Nature-style, thesis and accessible templates, with venue compliance checks and a reviewable venue switch.
+- Starts projects from IEEE, ACM, Elsevier, Springer Nature, Nature-style, thesis and accessible templates, with venue compliance checks and a reviewable venue switch. If a switch is blocked by missing document structure, Loom hands the assistant a prepared repair brief instead of failing silently.
 - Exports a one-click arXiv ZIP from the compiled snapshot, including `.bbl` and figures, with preflight checks and cleaned auxiliary files.
 - Provides an accessible PDF preset (LuaLaTeX, `\DocumentMetadata`, PDF/UA-2), alt-text checks and optional veraPDF validation.
 - Records a reproducible build manifest with the TeX distribution, engine, tool/package versions and SHA-256 source hashes.
