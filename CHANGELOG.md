@@ -4,6 +4,8 @@ All notable changes to Loom are recorded here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-08
+
 ### Added
 
 - **Manuscript studio** (`Ctrl/Cmd+Shift+M`): one local workspace for overview, quality, templates, submission, review, references and privacy.

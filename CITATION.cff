@@ -8,8 +8,8 @@ type: software
 license: GPL-3.0-or-later
 repository-code: 'https://github.com/monabji/Loom'
 url: 'https://github.com/monabji/Loom'
-version: 0.2.1
-date-released: '2026-12-05'
+version: 0.3.0
+date-released: '2026-12-08'
 keywords:
   - latex
   - research
