@@ -2,6 +2,12 @@
 
 All notable changes to Loom are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Desktop launches find Codex and OpenCode in their standard per-user install folders even when the desktop PATH differs from the terminal. Both agents use live API checks rather than version gates, including when the CLI does not report a version.
+
 ## [0.2.1] - 2026-12-05
 
 ### Fixed

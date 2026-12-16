@@ -7,9 +7,9 @@ import { openCodeExecution } from './evidence';
 import { agentRequestError } from './request-error';
 import type { AgentMessage, AgentModel, AgentSettings } from '../../contracts/agent';
 import type { spawnOwnedTool } from '../latex/tools';
+import { displayVersion } from './runtime';
 import { list, object, privateEndpoint, string, type HarnessAdapter } from './opencode';
 
-export const supportedClassicVersion = (version: string) => /^1\.19\.\d+(?:$|[-+])/.test(version);
 const query = (directory: string) => '?directory=' + encodeURIComponent(directory);
 const sessionPath = (id: string) => '/session/' + encodeURIComponent(id);
 
@@ -96,11 +96,9 @@ export class OpenCodeClassicAdapter implements HarnessAdapter {
       }
     }
     if (!health) throw new Error('OpenCode did not report a healthy server.');
-    this.version = string(health.version);
-    if (health.healthy !== true || !supportedClassicVersion(this.version))
-      throw new Error(
-        `OpenCode ${this.version || 'unknown'} is incompatible. This adapter supports 1.19.x.`,
-      );
+    this.version = displayVersion(health.version);
+    if (health.healthy !== true)
+      throw new Error(`OpenCode ${this.version || 'unknown'} reported an unhealthy server.`);
   }
   async configureTools(directory: string, url: string, token: string) {
     if (this.ownership !== 'loom')

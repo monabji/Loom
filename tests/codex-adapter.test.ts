@@ -23,6 +23,7 @@ function fixture() {
   adapter.sessions = new Map();
   adapter.earlyEvents = new Map();
   adapter.pendingRPC = new Map();
+  Object.assign(adapter, { nextId: 0 });
   adapter.ended = false;
   const child = new EventEmitter() as Internals['child'];
   child.stdin = { write: vi.fn(), end: vi.fn() };
@@ -33,6 +34,36 @@ function fixture() {
 }
 
 describe('Codex adapter protocol boundaries', () => {
+  it('distinguishes native sandbox startup failures without leaking raw errors', async () => {
+    const { adapter } = fixture();
+    const request = adapter.create('/paper');
+    adapter.receive({
+      id: 1,
+      error: {
+        code: -32603,
+        message: 'fs sandbox helper failed: app-server socket directory /private/path',
+      },
+    });
+    await expect(request).rejects.toThrow('local sandbox');
+    await expect(request).rejects.not.toThrow('/private/path');
+  });
+  it('does not retry rejected requests to create a thread or use an unsupported model API', async () => {
+    const { adapter, child } = fixture();
+    const create = adapter.create('/paper');
+    adapter.receive({ id: 1, error: { code: -32602, message: 'invalid params' } });
+    await expect(create).rejects.toThrow('thread/start');
+    const models = adapter.models('/paper');
+    adapter.receive({ id: 2, error: { code: -32601, message: 'method not found' } });
+    await expect(models).rejects.toThrow('Runtime binary');
+    expect(child.stdin.write).toHaveBeenCalledTimes(2);
+  });
+  it('settles malformed app-server errors without exposing the payload', async () => {
+    const { adapter } = fixture();
+    const models = adapter.models('/paper');
+    adapter.receive({ id: 1, error: 'sensitive payload' });
+    await expect(models).rejects.toThrow('code unknown');
+    await expect(models).rejects.not.toThrow('sensitive payload');
+  });
   it('exposes the native command and actual completed output and exit status', async () => {
     const { adapter } = fixture();
     adapter.rpc = vi.fn(async () => ({ thread: { id: 'thread' } }));

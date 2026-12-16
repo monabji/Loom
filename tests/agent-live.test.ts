@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { OpenCodeAdapter, object, dataList } from '../src/services/agents/opencode';
 import { CodexAdapter } from '../src/services/agents/codex';
+import { OpenCodeClassicAdapter } from '../src/services/agents/opencode-classic';
 import { MetadataStore } from '../src/services/project/store';
 import { ProjectService } from '../src/services/project/projects';
 import { BuildService } from '../src/services/latex/builds';
@@ -18,7 +19,6 @@ it.skipIf(!live)(
     try {
       await writeFile(join(dir, 'main.tex'), 'Synthetic paper.');
       open = await OpenCodeAdapter.owned(dir);
-      expect(open.version).toBe('2.2.1');
       expect((await open.models(dir)).length).toBeGreaterThan(0);
       const id = await open.create(dir);
       expect((await open.session(id)).location).toMatchObject({ directory: dir });
@@ -27,7 +27,6 @@ it.skipIf(!live)(
       expect(await open.active(id)).toBe(false);
       await open.stream();
       codex = await CodexAdapter.owned(dir);
-      expect(codex.version).toMatch(/^0\.159\./);
       expect((await codex.models(dir)).length).toBeGreaterThan(0);
       const thread = await codex.create(dir);
       expect((await codex.session(thread)).location).toMatchObject({ directory: dir });
@@ -57,14 +56,22 @@ it.skipIf(!live)(
       const id = projects.snapshot().id;
       const state = await agents.command({ type: 'connect', projectId: id, harness: 'opencode' });
       expect(state).toMatchObject({ connection: 'connected', toolsAvailable: true });
-      const adapter = (agents as unknown as { adapter: OpenCodeAdapter }).adapter;
-      const mcp = dataList(
-        await adapter.request('GET', '/api/mcp?location[directory]=' + encodeURIComponent(root)),
-      )
-        .map(object)
-        .find((m) => m.name === 'loom-paper');
-      expect(mcp).toBeTruthy();
-      expect(object(mcp!.status).type ?? object(mcp!.status).status).toBe('connected');
+      const adapter = (agents as unknown as { adapter: OpenCodeAdapter | OpenCodeClassicAdapter })
+        .adapter;
+      if (adapter instanceof OpenCodeClassicAdapter) {
+        const mcp = object(
+          await adapter.request('GET', '/mcp?directory=' + encodeURIComponent(root)),
+        );
+        expect(object(mcp.loom).status).toBe('connected');
+      } else {
+        const mcp = dataList(
+          await adapter.request('GET', '/api/mcp?location[directory]=' + encodeURIComponent(root)),
+        )
+          .map(object)
+          .find((m) => m.name === 'loom-paper');
+        expect(mcp).toBeTruthy();
+        expect(object(mcp!.status).type ?? object(mcp!.status).status).toBe('connected');
+      }
       const chat = await agents.command({ type: 'session', projectId: id });
       expect(chat.sessionId).toBeTruthy();
       expect(chat.sessions[0].harness).toBe('opencode');
