@@ -112,8 +112,11 @@ async function executableIn(name: string, directories: string[]): Promise<string
   }
   return null;
 }
-export async function findExecutable(name: string): Promise<string | null> {
-  return executableIn(name, (process.env.PATH ?? '').split(delimiter));
+export async function findExecutable(
+  name: string,
+  searchPath = process.env.PATH ?? '',
+): Promise<string | null> {
+  return executableIn(name, searchPath.split(delimiter));
 }
 type LatexEnvironmentOptions = { home?: string; path?: string; override?: string };
 function latexDirectories(options: LatexEnvironmentOptions = {}) {

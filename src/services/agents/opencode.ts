@@ -2,15 +2,19 @@ import { createClient } from '@opencode-ai/sdk/v2/gen/client';
 import { z } from 'zod';
 import { randomBytes } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
-import { runTool, spawnOwnedTool } from '../latex/tools';
+import { spawnOwnedTool } from '../latex/tools';
 import { sensitiveAllowGlobs, sensitivePathGlobs } from '../../domain/sensitive';
 import type { AgentMessage, AgentModel, AgentSettings } from '../../contracts/agent';
 
-import { harnessExecutable } from './runtime';
+import { detectHarness, harnessEnvironment, displayVersion } from './runtime';
 import { openCodeServerEndpoint } from './startup';
-import { OpenCodeClassicAdapter, supportedClassicVersion } from './opencode-classic';
+import { OpenCodeClassicAdapter } from './opencode-classic';
 import { openCodeExecution } from './evidence';
 import { agentRequestError, AgentRequestError } from './request-error';
+
+function authRejected(error: unknown) {
+  return error instanceof AgentRequestError && (error.status === 401 || error.status === 403);
+}
 
 const nativeObject = z.record(z.string(), z.unknown());
 export const object = (value: unknown): Record<string, unknown> => nativeObject.parse(value);
@@ -18,13 +22,6 @@ export const list = (value: unknown): unknown[] => z.array(z.unknown()).parse(va
 export const string = (value: unknown, fallback = '') =>
   typeof value === 'string' ? value : fallback;
 export const dataList = (value: unknown) => list(object(value).data);
-export function supportedVersion(version: string) {
-  const match = /^2\.(\d+)\.(\d+)(?:$|[-+])/.exec(version);
-  if (!match) return false;
-  const minor = Number(match[1]),
-    patch = Number(match[2]);
-  return minor > 2 || (minor === 2 && patch >= 1);
-}
 export function privateEndpoint(endpoint: string) {
   const url = new URL(endpoint);
   if (
@@ -129,31 +126,18 @@ export class OpenCodeAdapter implements HarnessAdapter {
       throw agentRequestError('OpenCode', error);
     }
   }
-  static async detect(override?: string) {
-    let executable: string | null = null;
-    try {
-      executable = await harnessExecutable('opencode', override);
-      if (!executable) return { installed: false, version: 'Not installed', executable: null };
-      const r = await runTool(executable, ['--version'], { timeoutMs: 5000 });
-      const version = r.output.match(/(?:v)?(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)/)?.[1] ?? 'Unknown';
-      return { installed: r.code === 0, version, executable };
-    } catch {
-      return {
-        installed: false,
-        version: executable ? 'Version check failed' : 'Binary path unavailable',
-        executable,
-      };
-    }
+  static detect(override?: string) {
+    return detectHarness('opencode', override);
   }
   static async owned(directory: string, executable?: string) {
     const found = await this.detect(executable);
-    if (!found.installed || !found.executable)
+    if (!found.executable && executable)
+      throw new Error(
+        'Check the binary path in Agent connections → Runtime, or clear it for automatic detection.',
+      );
+    if (!found.executable)
       throw new Error(
         'Install OpenCode and sign in with “opencode auth login”, then connect again.',
-      );
-    if (!supportedVersion(found.version) && !supportedClassicVersion(found.version))
-      throw new Error(
-        `OpenCode ${found.version} is not supported. This Loom build supports OpenCode 1.19.x and 2.2.x or newer 2.x releases.`,
       );
     const password = randomBytes(32).toString('hex');
     const child = spawnOwnedTool(
@@ -161,6 +145,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
       ['serve', '--hostname', '127.0.0.1', '--port', '0'],
       directory,
       {
+        ...harnessEnvironment('opencode'),
         OPENCODE_SERVER_PASSWORD: password,
         OPENCODE_PASSWORD: password,
         OPENCODE_SERVER_USERNAME: 'opencode',
@@ -189,11 +174,12 @@ export class OpenCodeAdapter implements HarnessAdapter {
         child.once('error', () => finish(new Error('OpenCode could not start.')));
         child.once('exit', () => finish(new Error('OpenCode stopped before connecting.')));
       });
-      const adapter = supportedClassicVersion(found.version)
-        ? new OpenCodeClassicAdapter(endpoint, password)
-        : new OpenCodeAdapter(endpoint, password);
+      // The banner can come from a wrapper, a different generation, or a nightly.
+      // Reuse the attached-server probes; don't select a transport by version.
+      child.stdout.resume();
+      child.stderr.resume();
+      const adapter = await this.attach(endpoint, password);
       adapter.adoptProcess(child);
-      await adapter.verify();
       // Verify authentication is actually enforced by this server implementation.
       const response = await fetch(
         endpoint + (adapter instanceof OpenCodeClassicAdapter ? '/global/health' : '/api/info'),
@@ -223,16 +209,25 @@ export class OpenCodeAdapter implements HarnessAdapter {
     child.once('exit', () => this.onLost?.());
   }
   static async attach(endpoint: string, password: string, username = 'opencode') {
-    const next = new OpenCodeAdapter(endpoint, password, username);
+    const candidate = new OpenCodeAdapter(endpoint, password, username);
     try {
-      await next.verify();
-      return next;
-    } catch {
-      await next.close();
+      await candidate.verify();
+      return candidate;
+    } catch (error) {
+      await candidate.close();
+      if (authRejected(error)) throw error;
     }
-    const classic = new OpenCodeClassicAdapter(endpoint, password, username);
-    await classic.verify();
-    return classic;
+    const fallback = new OpenCodeClassicAdapter(endpoint, password, username);
+    try {
+      await fallback.verify();
+      return fallback;
+    } catch (error) {
+      await fallback.close();
+      if (authRejected(error)) throw error;
+      throw new Error(
+        'Neither OpenCode API responded correctly. Check the server address or run “opencode serve --help” to verify your Runtime binary.',
+      );
+    }
   }
   async configureTools(directory: string, url: string, token: string) {
     if (this.ownership !== 'loom')
@@ -245,11 +240,10 @@ export class OpenCodeAdapter implements HarnessAdapter {
   }
   async verify() {
     const info = object(await this.request('GET', '/api/info'));
-    this.version = string(info.version);
-    if (!supportedVersion(this.version))
-      throw new Error(
-        `OpenCode ${this.version || 'unknown'} is incompatible. This Loom build supports 2.2.x or newer 2.x releases.`,
-      );
+    this.version = displayVersion(info.version);
+    // An empty or generic JSON response could be a catch-all route. Check
+    // the model API when the info endpoint has no identifying field.
+    if (!('version' in info)) dataList(await this.request('GET', '/api/model'));
   }
   async models(directory: string): Promise<AgentModel[]> {
     const path = '/api/model?location[directory]=' + encodeURIComponent(directory);

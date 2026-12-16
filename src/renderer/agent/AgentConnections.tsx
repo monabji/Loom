@@ -81,7 +81,7 @@ export function AgentConnections(props: {
       entry?.connected ||
       (a.state()?.harness === harness && a.state()?.connection === 'connected')
     )
-      return 'Connected';
+      return entry?.auth === 'required' ? 'Sign-in required' : 'Connected';
     if (a.state()?.harness === harness && a.state()?.connection === 'interrupted')
       return 'Interrupted';
     if (!entry || entry.version === 'Not checked') return 'Checking installation';
@@ -207,11 +207,7 @@ export function AgentConnections(props: {
                           const value = a
                             .state()
                             ?.providers.find((item) => item.id === harness)?.version;
-                          return value && value !== 'Not checked' && value !== 'Not installed'
-                            ? value.startsWith('v')
-                              ? value
-                              : `v${value}`
-                            : '';
+                          return value && /^\d/.test(value) ? 'v' + value : '';
                         })()}
                       </small>
                     </span>
@@ -334,7 +330,7 @@ export function AgentConnections(props: {
                   </span>
                 </div>
 
-                <Show when={!connected()}>
+                <Show when={!connected() || provider()?.auth === 'required'}>
                   <p class="agent-setup-hint">
                     {provider()?.installed ? 'Need to sign in? Use' : `After installing, use`}{' '}
                     <code>{selected() === 'codex' ? 'codex login' : 'opencode auth login'}</code> in
@@ -489,14 +485,15 @@ export function AgentConnections(props: {
                   <span class="agent-summary-eyebrow">Local execution</span>
                   <h4>Runtime</h4>
                   <p>
-                    Choose the executable Loom launches on this device. Supported versions: OpenCode
-                    1.19.x and 2.2.x or newer 2.x releases; Codex 0.159.x.
+                    Choose the executable Loom launches on this device. Loom checks the agent’s
+                    local API when connecting. The version number is for reference only.
                   </p>
                 </div>
                 <label class="agent-runtime-field">
                   <span>Binary path</span>
                   <small>
-                    Leave blank to find {selected() === 'codex' ? 'codex' : 'opencode'} on PATH.
+                    Leave blank to search PATH and standard install folders for{' '}
+                    {selected() === 'codex' ? 'codex' : 'opencode'}.
                   </small>
                   <input
                     type="text"
