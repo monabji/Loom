@@ -104,6 +104,73 @@ describe('manuscript workflow', () => {
     expect(manuscriptValueSchema.parse(blocked).kind).toBe('venue-blocked');
   });
 
+  it('previews, applies and checks the selected build root without touching main.tex', async () => {
+    const projectId = projects.snapshot().id;
+    const source =
+      '\\documentclass[\n12pt\n]{article}\\title{Keep me}\\author{Ada}\n\\begin{document}Chosen.\\end{document}';
+    await writeFile(join(root, 'chosen.tex'), source);
+    await projects.refresh();
+    const chosen = projects.snapshot().files.find((file) => file.path === 'chosen.tex')!;
+    await projects.command({ type: 'root', fileId: chosen.id });
+    const templateId = 'ieee-conference';
+    const preview = await service.command({ type: 'venue-preview', projectId, templateId });
+    expect(preview.kind).toBe('venue');
+    if (preview.kind !== 'venue') return;
+    expect(preview.path).toBe('chosen.tex');
+    expect(preview.expected).toBe(source);
+    expect(preview.next).toContain(
+      '\\documentclass[conference]{IEEEtran}\\title{Keep me}\\author{Ada}',
+    );
+    await service.command({
+      type: 'apply-review',
+      projectId,
+      path: preview.path,
+      venue: true,
+      expectedText: preview.expected,
+      nextText: preview.next,
+    });
+    await projects.refresh();
+    const files = projects.buildContext(projectId).files;
+    expect(files.find((f) => f.path === 'chosen.tex')?.text).toBe(preview.next);
+    expect(files.find((f) => f.path === 'main.tex')?.text).toContain(
+      '\\documentclass{article}\n\\begin{document}\nHello world.',
+    );
+    const check = await service.command({ type: 'template-check', projectId, templateId });
+    expect(check.kind).toBe('template-check');
+    if (check.kind === 'template-check')
+      expect(check.checks.find((c) => c.id === 'document-class')?.status).toBe('pass');
+  });
+
+  it('follows the effective magic root only when magic comments are enabled', async () => {
+    const projectId = projects.snapshot().id;
+    await writeFile(join(root, 'chapter.tex'), '% !TEX root = main.tex\n\\section{No class}');
+    await projects.refresh();
+    const chapter = projects.snapshot().files.find((file) => file.path === 'chapter.tex')!;
+    await projects.command({ type: 'root', fileId: chapter.id });
+    const command = { type: 'venue-preview' as const, projectId, templateId: 'article' };
+    const preview = await service.command(command);
+    expect(preview).toMatchObject({ kind: 'venue', path: 'main.tex' });
+    if (preview.kind !== 'venue') return;
+    await builds.settings(projectId, { ...builds.statusSync(projectId).settings, magic: false });
+    await expect(
+      service.command({
+        type: 'apply-review',
+        projectId,
+        venue: true,
+        path: preview.path,
+        expectedText: preview.expected,
+        nextText: preview.next,
+      }),
+    ).rejects.toThrow('build root changed');
+    expect(
+      projects.buildContext(projectId).files.find((file) => file.path === 'main.tex')?.text,
+    ).toBe(preview.expected);
+    expect(await service.command(command)).toMatchObject({
+      kind: 'venue-blocked',
+      path: 'chapter.tex',
+    });
+  });
+
   it('previews a venue switch and checks template compliance', async () => {
     const id = projects.snapshot().id;
     const preview = await service.command({

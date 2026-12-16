@@ -255,10 +255,13 @@ export function createManuscriptWorkspace(
     }
   }
   async function previewVenue(templateId: string) {
+    const id = projectId();
+    const epoch = generation;
     const value = await request(
-      { type: 'venue-preview', projectId: projectId(), templateId },
+      { type: 'venue-preview', projectId: id, templateId },
       'Preparing venue switch…',
     );
+    if (stale(epoch, id)) return;
     if (value?.kind === 'venue') {
       setVenueBlock(null);
       setVenue(value);
@@ -271,9 +274,11 @@ export function createManuscriptWorkspace(
   async function applyVenue(): Promise<boolean> {
     const preview = venue();
     if (!preview) return false;
+    const id = projectId();
+    const epoch = generation;
     const template = templates().find((entry) => entry.id === preview.templateId);
-    const applied = await applyRevision(preview.path, preview.expected, preview.next);
-    if (!applied) return false;
+    const applied = await applyRevision(preview.path, preview.expected, preview.next, true);
+    if (!applied || stale(epoch, id)) return false;
     setVenue(null);
     setVenueBlock(null);
     if (template && latex.state()) {
@@ -281,13 +286,17 @@ export function createManuscriptWorkspace(
         ...latex.state()!.settings,
         engine: template.engine,
         bibliography: template.bibliography === 'none' ? 'none' : template.bibliography,
-        magic: true,
       });
     }
     report('Venue switch applied. Review the author block and venue checklist, then compile.');
     return true;
   }
   async function loadSubmission() {
+    const id = projectId();
+    if (!(await projects.flushPending()) || id !== projectId()) {
+      setError('Save all changes before checking the submission.');
+      return;
+    }
     const value = await request(
       {
         type: 'submission',
@@ -355,25 +364,37 @@ export function createManuscriptWorkspace(
     );
     return value?.kind === 'revision-text' ? value.text : null;
   }
-  async function applyRevision(path: string, expectedText: string, nextText: string) {
-    if (!(await projects.flushPending())) {
+  async function applyRevision(
+    path: string,
+    expectedText: string,
+    nextText: string,
+    venue = false,
+  ) {
+    const id = projectId();
+    const epoch = generation;
+    if (!id) return false;
+    const flushed = await projects.flushPending();
+    if (stale(epoch, id)) return false;
+    if (!flushed) {
       setError('Save all writing before applying a review.');
       return false;
     }
     const value = await request(
       {
         type: 'apply-review',
-        projectId: projectId(),
+        venue,
+        projectId: id,
         path,
         expectedText,
         nextText,
       },
       'Applying review…',
     );
-    if (value?.kind === 'applied') {
+    if (!stale(epoch, id) && value?.kind === 'applied') {
       const open = projects.project()?.files.find((file) => file.path === path);
       if (open) await projects.reload(open.id);
       else await projects.command({ type: 'current' });
+      if (stale(epoch, id)) return false;
       setRevision(null);
       report(`Updated ${path} from review. A checkpoint can restore the previous version.`);
       return true;
@@ -453,7 +474,23 @@ export function createManuscriptWorkspace(
           return;
         }
         request = { kind, projectId: id, buildId };
-      } else if (kind === 'submission' || kind === 'manifest') {
+      } else if (kind === 'submission') {
+        const checked = submission();
+        if (!checked || checked.projectId !== id) {
+          setError('Refresh the submission preflight before exporting.');
+          return;
+        }
+        if (!(await projects.flushPending()) || id !== projectId()) {
+          setError('Save all changes before exporting.');
+          return;
+        }
+        request = {
+          kind,
+          projectId: id,
+          archiveId: checked.archiveId,
+          ...(buildId ? { buildId } : {}),
+        };
+      } else if (kind === 'manifest') {
         request = { kind, projectId: id, ...(buildId ? { buildId } : {}) };
       } else {
         request = { kind, projectId: id };

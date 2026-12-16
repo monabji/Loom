@@ -11,9 +11,12 @@ import type {
   SubmissionReport,
 } from '../../contracts/manuscript';
 import { buildManifestSchema } from '../../contracts/manuscript';
+import { defaultBuildSettings } from '../../contracts/latex';
 import type { BuildService } from '../latex/builds';
 import type { ProjectService } from '../project/projects';
 import { lintLatex, type LintFile } from '../../domain/latexLint';
+import { manuscriptResources } from '../../domain/bibliography';
+import { hasUnreviewedSource } from '../../domain/projectState';
 import { referenceSummary } from '../../domain/referencesQuality';
 import { resolveRecipe } from '../../domain/recipes';
 import { isSensitivePath } from '../../domain/sensitive';
@@ -105,6 +108,19 @@ export class SubmissionService {
         /* Reported by the bibliography check. */
       }
     } else {
+      if (root) {
+        const selectedRoot = root;
+        root =
+          resolveRecipe({
+            root: selectedRoot,
+            files: context.files.flatMap((file) =>
+              file.diskKind === 'text' && file.text !== null
+                ? [{ path: file.path, text: file.text }]
+                : [],
+            ),
+            settings: context.settings ?? defaultBuildSettings,
+          }).root || selectedRoot;
+      }
       for (const file of context.files) {
         if (file.text === null && file.diskKind !== 'binary') continue;
         const path = file.path;
@@ -162,7 +178,7 @@ export class SubmissionService {
         : '',
     }));
   }
-  private checks(captured: Captured): { checks: SubmissionCheck[]; warnings: string[] } {
+  private checks(captured: Captured) {
     const files = this.sources(captured);
     const rootText = files.find((file) => file.path === captured.root)?.text ?? '';
     const lint = lintLatex(files, { root: captured.root, accessibility: false });
@@ -171,20 +187,25 @@ export class SubmissionService {
     const missingFigures = lint.filter((issue) => issue.rule === 'missing-figure');
     const missingInputs = lint.filter((issue) => issue.rule === 'missing-input');
     const missingBibliography = lint.filter((issue) => issue.rule === 'missing-bibliography');
-    const bbl =
-      captured.included.includes(
-        posix.join(posix.dirname(captured.root), basename(captured.root, '.tex') + '.bbl'),
-      ) || captured.included.some((path) => path.endsWith('.bbl'));
-    const cites = [
-      ...rootText.matchAll(/\\[A-Za-z]*cite[A-Za-z]*\*?(?:\s*\[[^\]]*\]){0,2}\s*\{[^{}]+\}/g),
-    ].length;
+    const manuscript = manuscriptResources(
+      files.map((file) => ({ ...file, id: file.path })),
+      captured.root,
+    );
+    const cites =
+      manuscript.text.match(/\\[A-Za-z]*cite[A-Za-z]*\*?(?:\s*\[[^\]]*\]){0,2}\s*\{[^{}]+\}/gi)
+        ?.length ?? 0;
+    const target = posix.join(
+      posix.dirname(captured.root),
+      basename(captured.root, '.tex') + '.bbl',
+    );
+    const bbl = captured.entries.some((entry) => entry.path === target && entry.bytes.length > 0);
     const checks: SubmissionCheck[] = [];
     const add = (id: string, label: string, status: SubmissionCheck['status'], detail: string) =>
       checks.push({ id, label, status, detail: detail.slice(0, 1000) });
     add(
       'build-snapshot',
       'Archive matches a compiled snapshot',
-      captured.buildId && !captured.buildStale ? 'pass' : 'warn',
+      captured.buildStale ? 'fail' : captured.buildId ? 'pass' : 'warn',
       captured.buildId
         ? captured.buildStale
           ? 'The source changed after this build. Compile again before submitting so the .bbl and figures match.'
@@ -307,37 +328,57 @@ export class SubmissionService {
       'This preflight checks literal LaTeX syntax; custom macros and generated dependencies may be missed.',
       'A successful archive check does not prove publisher acceptance or scientific correctness.',
     ].slice(0, 100);
-    return { checks, warnings };
+    return { checks, warnings, citations: cites, bblAvailable: bbl };
   }
-  async report(projectId: string, buildId?: string): Promise<SubmissionReport> {
+  private async prepare(projectId: string, buildId?: string) {
+    await this.projects.refresh();
     const captured = await this.capture(projectId, buildId);
-    const { checks, warnings } = this.checks(captured);
-    const files = this.sources(captured);
-    const citations = files
-      .map((file) => file.text)
-      .join('\n')
-      .match(/\\[A-Za-z]*cite[A-Za-z]*\*?(?:\s*\[[^\]]*\]){0,2}\s*\{[^{}]+\}/g)?.length;
-    return {
+    if (buildId && captured.buildId !== buildId)
+      throw new Error(
+        'The selected build is no longer available. Refresh the submission preflight.',
+      );
+    await this.projects.refresh();
+    const { snapshot } = this.projects.buildContext(projectId);
+    if (snapshot.files.some(hasUnreviewedSource))
+      throw new Error('Resolve conflicts and save all changes before preparing a submission.');
+    if (snapshot.sourceRevision !== captured.revision) {
+      if (!captured.buildId) throw new Error('Files changed. Refresh the submission preflight.');
+      captured.buildStale = true;
+    }
+    // Bind the reviewed preflight to the actual archive bytes, including generated output.
+    const hash = createHash('sha256').update(
+      JSON.stringify([captured.buildId, captured.root, captured.revision]),
+    );
+    for (const entry of captured.entries)
+      hash.update(JSON.stringify([entry.path, entry.bytes.length])).update(entry.bytes);
+    const report: SubmissionReport = {
+      ...this.checks(captured),
+      archiveId: hash.digest('hex'),
       kind: 'submission',
       projectId,
       root: captured.root,
       revision: captured.revision,
-      checks,
       included: captured.included,
       excluded: captured.excluded,
-      warnings,
       figures: captured.included.filter(
         (path) => /\.(?:pdf|png|jpe?g|eps|svg)$/i.test(path) && !path.endsWith('.bbl'),
       ).length,
-      citations: citations ?? 0,
-      bblAvailable: captured.included.some((path) => path.endsWith('.bbl')),
       sourceBytes: captured.sourceBytes,
     };
+    return { captured, report };
   }
-  async archive(projectId: string, buildId?: string) {
-    const captured = await this.capture(projectId, buildId);
+  async report(projectId: string, buildId?: string): Promise<SubmissionReport> {
+    return (await this.prepare(projectId, buildId)).report;
+  }
+  async archive(projectId: string, buildId?: string, archiveId?: string) {
+    const { captured, report } = await this.prepare(projectId, buildId);
+    if (captured.buildStale)
+      throw new Error(
+        'The source changed after compilation. Compile again and refresh the submission preflight.',
+      );
+    if (archiveId !== undefined && report.archiveId !== archiveId)
+      throw new Error('The submission changed. Refresh the submission preflight before exporting.');
     if (!captured.entries.length) throw new Error('There are no files to archive.');
-    const report = await this.report(projectId, buildId);
     const bytes = zip(captured.entries);
     return { report, bytes };
   }

@@ -7,6 +7,8 @@ import { PDFDocument, StandardFonts } from 'pdf-lib';
 import { MetadataStore } from '../src/services/project/store';
 import { ProjectService } from '../src/services/project/projects';
 import { BuildService } from '../src/services/latex/builds';
+import { ManuscriptService } from '../src/services/manuscript/service';
+import { manuscriptCommandSchema, submissionReportSchema } from '../src/contracts/manuscript';
 import { SubmissionService } from '../src/services/manuscript/submission';
 import type { BuildSettings } from '../src/contracts/latex';
 
@@ -288,6 +290,91 @@ describe('SubmissionService', () => {
     expect(report.citations).toBe(1);
     expect(report.checks.find((entry) => entry.id === 'bibliography')?.status).toBe('pass');
   }, 30_000);
+
+  it('requires the main bibliography for reachable citations, ignoring comments and orphan files', async () => {
+    const h = await harness();
+    const { id, root } = await h.open();
+    await writeFile(
+      join(root, 'main.tex'),
+      '\\documentclass{article}\\input{sections/intro}% \\cite{comment}',
+    );
+    await writeFile(join(root, 'orphan.tex'), '\\cite{unrelated}');
+    await writeFile(join(root, 'other.bbl'), 'unrelated bibliography');
+    expect((await h.submission.report(id)).citations).toBe(0);
+    await writeFile(join(root, 'sections/intro.tex'), '\\include{sections/result}');
+    await writeFile(join(root, 'sections/result.tex'), '\\Citep[see]{example2026}');
+    const state = await build(h, id);
+    const artifact = h.builds.artifact(id, state.successful!.id);
+    await rm(join(artifact.directory, 'output', 'main.bbl'));
+    const report = await h.submission.report(id);
+    expect(report.citations).toBe(1);
+    expect(report.bblAvailable).toBe(false);
+    expect(report.checks.find((c) => c.id === 'bibliography')?.status).toBe('fail');
+  }, 30_000);
+
+  it('checks nested citations from an effective magic root before the first build', async () => {
+    const h = await harness();
+    const { id, root } = await h.open();
+    await writeFile(join(root, 'main.tex'), '% !TEX root = paper.tex\n');
+    await writeFile(join(root, 'paper.tex'), '\\documentclass{article}\\input{sections/intro}');
+    await writeFile(join(root, 'sections/intro.tex'), '\\include{sections/results}');
+    await writeFile(join(root, 'sections/results.tex'), '\\cite{example2026}');
+    await h.builds.settings(id, { ...baseSettings, magic: true });
+    const report = await h.submission.report(id);
+    expect(report.root).toBe('paper.tex');
+    expect(report.citations).toBe(1);
+    expect(report.checks.find((c) => c.id === 'main-document')?.status).toBe('pass');
+    expect(report.checks.find((c) => c.id === 'bibliography')?.status).toBe('warn');
+    await writeFile(join(root, 'main.tex'), '% !TEX root = missing.tex\n');
+    const fallback = await h.submission.report(id);
+    expect(fallback.root).toBe('main.tex');
+    expect(fallback.checks.find((c) => c.id === 'main-document')?.status).toBe('fail');
+  });
+
+  it('blocks a stale compiled ZIP after a disk edit before the watcher refreshes', async () => {
+    const h = await harness();
+    const { id, root } = await h.open();
+    const state = await build(h, id);
+    const buildId = state.successful!.id;
+    const service = new ManuscriptService(h.projects, h.builds, h.store);
+    const report = submissionReportSchema.parse(
+      await service.command({ type: 'submission', projectId: id, buildId }),
+    );
+    const command = manuscriptCommandSchema.parse({
+      type: 'submission-export',
+      projectId: id,
+      buildId,
+      archiveId: report.archiveId,
+    });
+    const exported = await service.command(command);
+    expect(exported.kind).toBe('submission-archive');
+    if (exported.kind !== 'submission-archive') return;
+    expect(exported.report).toEqual(report);
+    expect(Buffer.from(unzipSync(exported.bytes)['sections/intro.tex']!).toString()).toBe(
+      introSource,
+    );
+    await writeFile(join(root, 'sections/intro.tex'), 'Updated chapter');
+    await expect(service.command(command)).rejects.toThrow(/Compile again/);
+    expect(
+      (await h.submission.report(id)).checks.find((c) => c.id === 'build-snapshot')?.status,
+    ).toBe('fail');
+    await expect(h.submission.archive(id, 'obsolete')).rejects.toThrow(/selected build/);
+  }, 30_000);
+
+  it('refuses to substitute a different draft after preflight, including no-build exports', async () => {
+    const h = await harness();
+    const { id, root } = await h.open();
+    const report = await h.submission.report(id);
+    await writeFile(join(root, 'main.tex'), plainSource + '% new version\n');
+    await expect(h.submission.archive(id, undefined, report.archiveId)).rejects.toThrow(
+      /Refresh the submission preflight/,
+    );
+    const refreshed = await h.submission.report(id);
+    const exported = await h.submission.archive(id, undefined, refreshed.archiveId);
+    expect(Buffer.from(unzipSync(exported.bytes)['main.tex']!).toString()).toContain(
+      '% new version',
+    );
+  });
 
   it('checks accessibility metadata, tagging and alt text for a LuaLaTeX build', async () => {
     const h = await harness();

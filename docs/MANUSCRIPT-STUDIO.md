@@ -77,7 +77,7 @@ If the main file has no `\documentclass` or no `\begin{document}`, Loom stops be
 
 Open **Submission** after a successful compile. The preflight checks the main document, archive layout, figures, `\input` files, declared `.bib` files, citation keys, retraction flags, required reference fields, shell escapes, private files and archive size. It prefers the last successful build snapshot, so the bundle matches the PDF and contains the generated `.bbl`.
 
-If the source changed after that build, Loom warns and still uses the older snapshot; compile again before exporting. With no successful build, the current files are archived and a `.bbl` will usually be missing.
+If the source changed after that build, Loom blocks ZIP export until you compile again and refresh the preflight. If the archive contents change after a check, refresh the preflight before exporting. With no successful build, the current files are archived and a `.bbl` will usually be missing.
 
 ### arXiv ZIP
 
