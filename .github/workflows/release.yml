@@ -37,10 +37,16 @@ jobs:
     needs: e2e
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 0
+      - name: Verify release tag is on main
+        run: |
+          git merge-base --is-ancestor HEAD refs/remotes/origin/main || {
+            echo "Release tags must point to a commit on main." >&2
+            exit 1
+          }
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 26.7.0
@@ -61,8 +67,10 @@ jobs:
           node scripts/sbom.mjs --output release/loom-sbom.spdx.json
           (cd release && sha256sum loom-sbom.spdx.json > loom-sbom.spdx.json.sha256)
       - name: Sign AppImage (optional)
-        if: env.RELEASE_SIGNING_KEY != ''
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then exit 0; fi
           version="${GITHUB_REF_NAME#v}"
           key="$(mktemp)"
           trap 'rm -f "$key"' EXIT
@@ -70,7 +78,7 @@ jobs:
           chmod 600 "$key"
           openssl pkeyutl -sign -inkey "$key" -rawin -in "release/Loom-${version}.AppImage" -out "release/Loom-${version}.AppImage.sig"
           openssl pkey -in "$key" -pubout -out release/loom-release-public.pem
-          sha256sum release/loom-release-public.pem >> "release/Loom-${version}.AppImage.sha256"
+          (cd release && sha256sum loom-release-public.pem >> "Loom-${version}.AppImage.sha256")
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

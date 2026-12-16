@@ -4,8 +4,8 @@ Loom's exit story is deliberately boring: the paper is already a folder, and the
 adds review comments, checkpoints, build settings and a reproducibility manifest. You do not need
 Loom, an account or a database to keep writing.
 
-This page covers Loom 0.2.1. The archive format is versioned; future versions may add files, but
-`paper/` is intended to remain an ordinary LaTeX project.
+The archive format is versioned; future versions may add files, but `paper/` is intended to
+remain an ordinary LaTeX project.
 
 ## Export a portable archive
 
@@ -45,7 +45,7 @@ The expanded archive is capped at 128 MiB. Loom adds the newest checkpoints firs
 history when the cap is reached; the current paper files are added before history. If the paper
 alone exceeds the cap, use the source ZIP or copy the folder.
 
-Loom 0.2.1 has no importer for the checkpoint metadata. The general **Import ZIP** action can
+Loom does not import the checkpoint metadata automatically. The general **Import ZIP** action can
 open `paper/` as a project, but it does not restore `.loom/checkpoints.json` history. Restore
 manually with the blob procedure below or copy the archive back into a folder.
 
@@ -121,6 +121,13 @@ JSON build configuration; other editors can ignore it. The `.loom/` metadata fol
 for provenance or deleted without touching the manuscript.
 
 No Loom-specific project format, database or service is required to compile.
+
+## Back up or recover Loom’s local data
+
+1. Back up the paper folder separately. Loom can open that folder even if its local database is lost.
+2. In **About → Open diagnostics folder**, locate the application-data folder. Quit Loom completely before copying or restoring it.
+3. Copy the whole application-data folder to a private backup. Keep the SQLite files, any sidecar files and `history/blobs/` together. Do not mix pieces from different snapshots.
+4. If Loom reports unreadable metadata or checkpoints, save a copy of the affected folder first. Restore a known-good copy of the entire application-data folder with Loom closed. Without a working backup, keep the damaged folder for recovery and reopen a copy of the paper in a fresh Loom profile. The paper can be recovered separately even when comments or checkpoint history cannot.
 
 ## Remove Loom completely
 
