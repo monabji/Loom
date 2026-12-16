@@ -42,6 +42,8 @@ This page separates checks the repository can run from checks that need release 
    cat squashfs-root/resources/app-update.yml
    ```
 
+After the public download and checksum are verified, update the Loom site’s download and release-notes links to point to the new release. Do not change those links before the assets are live.
+
 The installed AppImage checks the latest release once per day. It downloads only after the user chooses Download, verifies the SHA-512 value from the update metadata and installs only after confirmation and a clean save. `electron-updater` keeps the previous AppImage for rollback.
 
 Do not publish a release asset by hand without `latest-linux.yml`. Without it, the update center can see the release but cannot verify or install it.
@@ -66,7 +68,7 @@ Linux AppImage updates use the SHA-512 value from `latest-linux.yml`; they are n
 
 ## Before tagging a Linux release
 
-Use the unsigned AppImage from the candidate CI artifact. It is not a public release. Verify its checksum, then check it on clean Linux x86_64 with the normal sandbox, under both Wayland and X11:
+Use the unsigned AppImage from the candidate CI artifact. It is not a public release. Extract the artifact ZIP, verify the AppImage checksum and make the AppImage executable before running it. Check it on clean Linux x86_64 with the normal sandbox, under both Wayland and X11:
 
 - [ ] Open Loom from the file manager. Test its first-run TeX check before installing LaTeX, then follow setup and compile a sample paper.
 - [ ] Switch a sample manuscript’s venue, check its title and selected root, export an arXiv ZIP with a bibliography and reopen the project after restarting Loom.

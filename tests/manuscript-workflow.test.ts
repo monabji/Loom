@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { unzipSync } from 'fflate';
+import { createTwoFilesPatch } from 'diff';
 import { parseHunks, revertHunks } from '../src/renderer/manuscript/diff';
 import { ProjectService } from '../src/services/project/projects';
 import { MetadataStore } from '../src/services/project/store';
@@ -81,6 +82,65 @@ describe('manuscript workflow', () => {
       /changed after the diff was prepared/i,
     );
   });
+
+  it('keeps an unselected EOF change and handles an empty version', () => {
+    const middle = 'context\n'.repeat(12);
+    const patch = createTwoFilesPatch(
+      'a',
+      'b',
+      'old\n' + middle + 'last\n',
+      'new\n' + middle + 'last',
+    );
+    expect(revertHunks('new\n' + middle + 'last', patch, [0]).text).toBe('old\n' + middle + 'last');
+    expect(revertHunks('', createTwoFilesPatch('a', 'b', 'last', ''), [0]).text).toBe('last');
+    expect(revertHunks('last\n', createTwoFilesPatch('a', 'b', '', 'last\n'), [0]).text).toBe('');
+  });
+
+  it.each([
+    ['first\r\nlast\r\n', 'first\r\nlast', 'first\nlast'],
+    ['first\r\nlast', 'first\r\nlast\r\n', 'first\nlast\n'],
+  ])(
+    'restores the selected final-newline change from a checkpoint (%#)',
+    async (saved, edited, expectedText) => {
+      const projectId = projects.snapshot().id;
+      await writeFile(join(root, 'main.tex'), saved);
+      await projects.refresh();
+      const checkpoint = await projects.checkpointHistory('manual', 'Before EOF change', true);
+      expect(checkpoint).not.toBeNull();
+      await writeFile(join(root, 'main.tex'), edited);
+      await projects.refresh();
+
+      const report = await service.command({
+        type: 'revision',
+        projectId,
+        checkpointId: checkpoint!.id,
+      });
+      const current = await service.command({ type: 'revision-text', projectId, path: 'main.tex' });
+      if (report.kind !== 'revision' || current.kind !== 'revision-text')
+        throw new Error('Missing revision.');
+      expect(current.text).toBe(expectedText);
+      const patch = report.files.find((file) => file.path === 'main.tex')!.patch;
+      const restored = revertHunks(current.text, patch, [0]);
+      expect(restored.changed).toBe(1);
+      expect(restored.text).toBe(saved.replace(/\r\n/g, '\n'));
+      expect(() => revertHunks(restored.text, patch, [0])).toThrow(/changed after the diff/);
+      const result = await service.command({
+        type: 'apply-review',
+        projectId,
+        path: 'main.tex',
+        expectedText: current.text,
+        nextText: restored.text,
+      });
+      expect(result.kind).toBe('applied');
+      expect(await readFile(join(root, 'main.tex'), 'utf8')).toBe(saved);
+
+      // Whole-checkpoint restore uses the blob and should preserve the same EOF.
+      await writeFile(join(root, 'main.tex'), edited);
+      await projects.refresh();
+      await projects.run(() => projects.restoreCheckpoint(projectId, checkpoint!.id));
+      expect(await readFile(join(root, 'main.tex'), 'utf8')).toBe(saved);
+    },
+  );
 
   it('returns an assistant brief when a venue switch has missing structure', async () => {
     const id = projects.snapshot().id;

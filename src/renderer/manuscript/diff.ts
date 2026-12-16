@@ -4,6 +4,8 @@ export type DiffHunk = {
   oldLines: string[];
   newLines: string[];
   header: string;
+  oldMissingFinalNewline: boolean;
+  newMissingFinalNewline: boolean;
 };
 export type RevertResult = { text: string; changed: number };
 
@@ -31,15 +33,23 @@ export function parseHunks(patch: string): DiffHunk[] {
     index++;
     const oldLines: string[] = [];
     const newLines: string[] = [];
-    // A hunk is defined by its declared line counts. Lines such as `--- foo`
-    // and `+++ bar` are content (a removed line beginning with `--`, an added
-    // line beginning with `++`), not file headers, once the hunk has started.
-    while (index < lines.length && (oldLines.length < oldCount || newLines.length < newCount)) {
+    // A hunk is defined by its declared line counts. A missing-newline marker
+    // belongs to the preceding source line, including after the last counted line.
+    let previous = '';
+    let oldNoNewlineAt: number | null = null;
+    let newNoNewlineAt: number | null = null;
+    let valid = true;
+    while (index < lines.length) {
       const body = lines[index]!;
-      if (body.startsWith('\\')) {
+      if (body === '\\ No newline at end of file') {
+        if (!previous) valid = false;
+        if (previous === ' ' || previous === '-') oldNoNewlineAt = oldLines.length;
+        if (previous === ' ' || previous === '+') newNoNewlineAt = newLines.length;
+        previous = '';
         index++;
         continue;
       }
+      if (oldLines.length >= oldCount && newLines.length >= newCount) break;
       const marker = body.slice(0, 1);
       const value = body.slice(1);
       if (marker === ' ') {
@@ -48,12 +58,26 @@ export function parseHunks(patch: string): DiffHunk[] {
       } else if (marker === '-') oldLines.push(value);
       else if (marker === '+') newLines.push(value);
       else break;
+      previous = marker;
       index++;
     }
-    // Ignore a truncated or malformed hunk rather than offering a destructive
-    // restore based on a partial patch.
-    if (oldLines.length === oldCount && newLines.length === newCount)
-      hunks.push({ header, oldStart, newStart, oldLines, newLines });
+    // Ignore truncated or malformed hunks rather than offering a partial restore.
+    if (
+      valid &&
+      oldLines.length === oldCount &&
+      newLines.length === newCount &&
+      (oldNoNewlineAt === null || oldNoNewlineAt === oldCount) &&
+      (newNoNewlineAt === null || newNoNewlineAt === newCount)
+    )
+      hunks.push({
+        header,
+        oldStart,
+        newStart,
+        oldLines,
+        newLines,
+        oldMissingFinalNewline: oldNoNewlineAt !== null,
+        newMissingFinalNewline: newNoNewlineAt !== null,
+      });
   }
   return hunks;
 }
@@ -66,23 +90,34 @@ export function parseHunks(patch: string): DiffHunk[] {
 export function revertHunks(currentText: string, patch: string, selected: number[]): RevertResult {
   const hunks = parseHunks(patch);
   const chosen = new Set(selected);
-  const lines = currentText.replace(/\r\n?/g, '\n').split('\n');
+  const normalized = currentText.replace(/\r\n?/g, '\n');
+  const currentNewline = normalized.endsWith('\n');
+  let newline = currentNewline;
+  // Store the terminator separately; it is not a line in a unified diff.
+  const lines = normalized ? (newline ? normalized.slice(0, -1) : normalized).split('\n') : [];
+  const originalLineCount = lines.length;
+  const stale = 'The document changed after the diff was prepared. Refresh the revision.';
   let changed = 0;
   for (let hunkIndex = hunks.length - 1; hunkIndex >= 0; hunkIndex--) {
     if (!chosen.has(hunkIndex)) continue;
     const hunk = hunks[hunkIndex]!;
-    const at = Math.max(0, hunk.newStart - 1);
+    // A zero-length range starts after the line named in its header.
+    const at = hunk.newLines.length ? Math.max(0, hunk.newStart - 1) : hunk.newStart;
+    const reachesEnd = at + hunk.newLines.length === originalLineCount;
+    if (
+      at > lines.length ||
+      ((hunk.oldMissingFinalNewline || hunk.newMissingFinalNewline) && !reachesEnd) ||
+      (reachesEnd && hunk.newLines.length > 0 && currentNewline === hunk.newMissingFinalNewline)
+    )
+      throw new Error(stale);
     const current = lines.slice(at, at + hunk.newLines.length);
-    if (current.length !== hunk.newLines.length)
-      throw new Error('The document changed after the diff was prepared. Refresh the revision.');
-    for (let line = 0; line < hunk.newLines.length; line++) {
-      if (current[line] !== hunk.newLines[line])
-        throw new Error(
-          'The document changed after the diff was prepared. Refresh the revision before applying it.',
-        );
-    }
+    if (current.length !== hunk.newLines.length) throw new Error(stale);
+    for (let line = 0; line < hunk.newLines.length; line++)
+      if (current[line] !== hunk.newLines[line]) throw new Error(stale);
+
     lines.splice(at, hunk.newLines.length, ...hunk.oldLines);
+    if (reachesEnd) newline = lines.length > 0 && !hunk.oldMissingFinalNewline;
     changed++;
   }
-  return { text: lines.join('\n'), changed };
+  return { text: lines.join('\n') + (newline ? '\n' : ''), changed };
 }
