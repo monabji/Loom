@@ -1,4 +1,4 @@
-import { runTool, spawnOwnedTool } from '../latex/tools';
+import { spawnOwnedTool } from '../latex/tools';
 import { APP_VERSION } from '../../version';
 import { object, list, string, type HarnessAdapter } from './opencode';
 import {
@@ -7,11 +7,23 @@ import {
   type AgentMessage,
   type AgentModel,
 } from '../../contracts/agent';
-import { harnessExecutable } from './runtime';
+import { detectHarness, harnessEnvironment } from './runtime';
 import { StringDecoder } from 'node:string_decoder';
 import { imageMime } from '../../domain/images';
 import { executionEvidence } from './evidence';
 import { AgentRequestError } from './request-error';
+
+// Only a structured protocol rejection can trigger a compatibility fallback.
+// Transport errors, sign-in failures and mutating requests are never retried.
+class CodexRpcError extends AgentRequestError {
+  constructor(
+    readonly code: number | 'unknown',
+    method: string,
+    advice: string,
+  ) {
+    super('Codex rejected ' + method + ' (code ' + code + '). ' + advice, null, 'rejected');
+  }
+}
 
 type Session = {
   directory: string;
@@ -83,7 +95,8 @@ export class CodexAdapter implements HarnessAdapter {
     tool?: { url: string; token: string },
   ) {
     this.version = version;
-    const args = ['app-server', '--listen', 'stdio://'];
+    // Stdio is the native default, including releases without the --listen flag.
+    const args = ['app-server'];
     if (tool)
       args.push(
         '-c',
@@ -91,13 +104,12 @@ export class CodexAdapter implements HarnessAdapter {
         '-c',
         'mcp_servers.loom.bearer_token_env_var="LOOM_AGENT_TOOL_TOKEN"',
       );
-    this.child = spawnOwnedTool(
-      executable,
-      args,
-      directory,
-      tool ? { LOOM_AGENT_TOOL_TOKEN: tool.token } : undefined,
-    );
+    this.child = spawnOwnedTool(executable, args, directory, {
+      ...harnessEnvironment('codex'),
+      ...(tool ? { LOOM_AGENT_TOOL_TOKEN: tool.token } : {}),
+    });
     this.child.stderr.resume();
+    this.child.stdin.on('error', () => this.fail());
     let buffer = '';
     const decoder = new StringDecoder('utf8');
     this.child.stdout.on('data', (bytes: Buffer) => {
@@ -121,24 +133,8 @@ export class CodexAdapter implements HarnessAdapter {
     this.child.on('error', () => this.fail());
     this.child.on('exit', () => this.fail());
   }
-  static async detect(override?: string) {
-    let executable: string | null = null;
-    try {
-      executable = await harnessExecutable('codex', override);
-      if (!executable) return { installed: false, version: 'Not installed', executable: null };
-      const r = await runTool(executable, ['--version'], { timeoutMs: 5000 });
-      return {
-        installed: r.code === 0,
-        version: r.output.match(/\d+\.\d+\.\d+/)?.[0] ?? 'Unknown',
-        executable,
-      };
-    } catch {
-      return {
-        installed: false,
-        version: executable ? 'Version check failed' : 'Binary path unavailable',
-        executable,
-      };
-    }
+  static detect(override?: string) {
+    return detectHarness('codex', override);
   }
   static async owned(
     directory: string,
@@ -146,25 +142,41 @@ export class CodexAdapter implements HarnessAdapter {
     executable?: string,
   ) {
     const found = await this.detect(executable);
-    if (!found.installed || !found.executable)
+    if (!found.executable && executable)
+      throw new Error(
+        'Check the binary path in Agent connections → Runtime, or clear it for automatic detection.',
+      );
+    if (!found.executable)
       throw new Error('Install Codex and sign in with “codex login”, then connect again.');
     const adapter = new CodexAdapter(found.executable, directory, found.version, tool);
     try {
-      await adapter.rpc('initialize', {
-        clientInfo: { name: 'loom', title: 'Loom', version: APP_VERSION },
-        capabilities: { experimentalApi: true },
-      });
+      const clientInfo = { name: 'loom', title: 'Loom', version: APP_VERSION };
+      try {
+        object(
+          await adapter.rpc('initialize', { clientInfo, capabilities: { experimentalApi: true } }),
+        );
+      } catch (error) {
+        if (!(error instanceof CodexRpcError && error.code === -32602)) throw error;
+        // Older app-servers can reject the optional capabilities object.
+        object(await adapter.rpc('initialize', { clientInfo }));
+      }
       adapter.write({ method: 'initialized' });
-      const account = object(await adapter.rpc('account/read', {}));
-      adapter.auth = account.account
-        ? 'available'
-        : account.requiresOpenaiAuth === false
-          ? 'available'
-          : 'required';
+      try {
+        const account = object(await adapter.rpc('account/read', {}));
+        adapter.auth =
+          account.account || account.requiresOpenaiAuth === false ? 'available' : 'required';
+      } catch (error) {
+        // A missing optional account API leaves access unknown, never authorized.
+        // The service still requires a successful model/list before connecting.
+        if (!(error instanceof CodexRpcError && error.code === -32601)) throw error;
+      }
       return adapter;
     } catch (error) {
       await adapter.close();
-      throw error;
+      if (error instanceof AgentRequestError) throw error;
+      throw new Error(
+        'Codex did not complete the app-server handshake. Check the Runtime binary with “codex app-server --help”, then reconnect.',
+      );
     }
   }
   private write(value: unknown) {
@@ -212,15 +224,28 @@ export class CodexAdapter implements HarnessAdapter {
       if (!p) return;
       clearTimeout(p.timer);
       this.pendingRPC.delete(message.id);
-      if (message.error)
-        p.reject(
-          new AgentRequestError(
-            `Codex rejected ${p.method} (code ${typeof object(message.error).code === 'number' ? object(message.error).code : 'unknown'}). Check sign-in, model access, or request details, then retry.`,
-            null,
-            'rejected',
-          ),
-        );
-      else p.resolve(message.result);
+      if (message.error) {
+        // Native errors can contain private paths and provider credentials. Only
+        // translate recognized startup failures, never forward the raw message.
+        // A malformed error must still settle the promise after its timer is cleared.
+        const error =
+          typeof message.error === 'object' && !Array.isArray(message.error)
+            ? object(message.error)
+            : {};
+        const code = typeof error.code === 'number' ? error.code : 'unknown';
+        let advice = 'Check sign-in, model access, or request details, then retry.';
+        if (code === -32601 || (code === -32602 && p.method === 'initialize'))
+          advice = 'Check the Runtime binary. Use a Codex app-server with support for this method.';
+        else if (code === 401 || code === 403)
+          advice = 'Check “codex login status” and account access, then reconnect.';
+        else if (
+          (p.method === 'thread/start' || p.method === 'thread/resume') &&
+          /app-server socket directory|fs sandbox helper failed/i.test(string(error.message))
+        )
+          advice =
+            'Codex could not initialize its local sandbox. Check that Codex can open this folder in a terminal, then reconnect.';
+        p.reject(new CodexRpcError(code, p.method, advice));
+      } else p.resolve(message.result);
       return;
     }
     const method = string(message.method),
@@ -361,9 +386,15 @@ export class CodexAdapter implements HarnessAdapter {
     const out: AgentModel[] = [];
     let cursor: string | undefined;
     for (let page = 0; page < 20; page++) {
-      const response = object(
-        await this.rpc('model/list', { limit: 100, ...(cursor ? { cursor } : {}) }),
-      );
+      let response: Record<string, unknown>;
+      try {
+        response = object(
+          await this.rpc('model/list', { limit: 100, ...(cursor ? { cursor } : {}) }),
+        );
+      } catch (error) {
+        if (page !== 0 || !(error instanceof CodexRpcError && error.code === -32602)) throw error;
+        response = object(await this.rpc('model/list', {}));
+      }
       for (const raw of list(response.data)) {
         const m = object(raw);
         if (m.hidden === true) continue;

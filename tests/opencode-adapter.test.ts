@@ -1,13 +1,9 @@
 import { expect, it } from 'vitest';
 import { createServer } from 'node:http';
-import {
-  OpenCodeAdapter,
-  privateEndpoint,
-  supportedVersion,
-} from '../src/services/agents/opencode';
+import { OpenCodeAdapter, privateEndpoint } from '../src/services/agents/opencode';
 import { AgentRequestError } from '../src/services/agents/request-error';
 import { sensitiveAllowGlobs, sensitivePathGlobs } from '../src/domain/sensitive';
-it('restricts attachment to explicit loopback origins and keeps version negotiation runtime-based', () => {
+it('restricts attachment to explicit loopback origins', () => {
   for (const url of [
     'https://127.0.0.1:1',
     'http://localhost:1',
@@ -18,12 +14,6 @@ it('restricts attachment to explicit loopback origins and keeps version negotiat
   ])
     expect(() => privateEndpoint(url)).toThrow();
   expect(privateEndpoint('http://127.0.0.1:1234')).toBe('http://127.0.0.1:1234');
-  expect(supportedVersion('2.2.1')).toBe(true);
-  expect(supportedVersion('2.3.0')).toBe(true);
-  expect(supportedVersion('2.4.0')).toBe(true);
-  expect(supportedVersion('3.0.0')).toBe(true);
-  expect(supportedVersion('9.1.0')).toBe(true);
-  expect(supportedVersion('1.20.0')).toBe(false);
 });
 it('requires approval outside the paper and denies sensitive files except templates', async () => {
   type Permission = { action: string; resource: string; effect: string };
@@ -208,7 +198,14 @@ it('uses actual structured SDK permission/question bodies, refuses redirects and
     for await (const part of req) text += part.toString();
     if (text) body = JSON.parse(text);
     operations.push({ path, body });
-    const value = path === '/api/info' ? { version } : path === '/api/model' ? { data: [] } : {};
+    const value =
+      path === '/api/info'
+        ? version
+          ? { version }
+          : {}
+        : path === '/api/model'
+          ? { data: [] }
+          : {};
     res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(value));
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -241,6 +238,12 @@ it('uses actual structured SDK permission/question bodies, refuses redirects and
     version = '9.0.0';
     await expect(adapter.verify()).resolves.toBeUndefined();
     expect(adapter.version).toBe('9.0.0');
+    for (version of ['nightly', '']) {
+      const unknown = await OpenCodeAdapter.attach(endpoint, 'synthetic-password');
+      expect(unknown).toBeInstanceOf(OpenCodeAdapter);
+      expect(unknown.version).toBe('Unknown');
+      await unknown.close();
+    }
     redirect = true;
     await expect(adapter.verify()).rejects.toThrow('outcome is uncertain');
     expect(operations.some((o) => o.path === '/unexpected')).toBe(false);
@@ -262,3 +265,30 @@ it('uses actual structured SDK permission/question bodies, refuses redirects and
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 }, 15_000);
+
+it('does not downgrade a rejected OpenCode credential to another transport', async () => {
+  const requests: string[] = [];
+  let status = 401;
+  const server = createServer((req, res) => {
+    requests.push(req.url!);
+    res.writeHead(status, { 'Content-Type': 'application/json' }).end('{}');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const address = server.address();
+    if (!address || typeof address === 'string') throw new Error('Fixture address.');
+    await expect(
+      OpenCodeAdapter.attach('http://127.0.0.1:' + address.port, 'incorrect'),
+    ).rejects.toMatchObject({ status: 401 });
+    expect(requests).toEqual(['/api/info']);
+    requests.length = 0;
+    status = 404;
+    await expect(
+      OpenCodeAdapter.attach('http://127.0.0.1:' + address.port, 'synthetic-password'),
+    ).rejects.toThrow('opencode serve --help');
+    expect(requests).toEqual(['/api/info', '/global/health']);
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
