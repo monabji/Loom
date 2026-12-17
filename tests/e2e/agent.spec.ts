@@ -1052,6 +1052,59 @@ test('picker copies outside reference PDFs and Markdown files and sends their pa
   expect(files).toContain(join(root, markdownName));
 });
 
+test('picker attaches inside-paper data files and copies outside CSV and spreadsheet references', async () => {
+  const csv = 'trial,score\n1,0.42\n2,0.57\n';
+  const sheet = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0xff, 0x00, 0x42]);
+  await connect();
+  // A binary spreadsheet already inside the paper can be attached directly.
+  await writeFile(join(root, 'measurements.xlsx'), sheet);
+  await page.evaluate(async () => {
+    await window.loom!.project({ type: 'refresh' });
+  });
+  await stubNativeOpenDialog([join(root, 'measurements.xlsx')]);
+  await page.getByRole('button', { name: 'Attach paper files or images' }).click();
+  const insideChip = page.getByRole('button', {
+    name: 'Remove attached file measurements.xlsx',
+    exact: true,
+  });
+  await expect(insideChip).toBeVisible();
+  await insideChip.focus();
+  await page.keyboard.press('Enter');
+  await expect(insideChip).toBeHidden();
+  // Outside CSV and spreadsheet files are copied in and attached by path.
+  const csvSource = join(directory, 'results.csv'),
+    sheetSource = join(directory, 'outside-measurements.xlsx');
+  await writeFile(csvSource, csv);
+  await writeFile(sheetSource, sheet);
+  await stubNativeOpenDialog([csvSource, sheetSource]);
+  await page.getByRole('button', { name: 'Attach paper files or images' }).click();
+  const csvChip = page.getByRole('button', { name: /Remove attached file loom-import-.*\.csv/ });
+  const sheetChip = page.getByRole('button', {
+    name: /Remove attached file loom-import-.*\.xlsx/,
+  });
+  await expect(csvChip).toBeVisible();
+  await expect(sheetChip).toBeVisible();
+  await expect(page.getByText('2 files copied into this paper.')).toBeVisible();
+  const csvName = (await csvChip.getAttribute('aria-label'))!.replace('Remove attached file ', '');
+  const sheetName = (await sheetChip.getAttribute('aria-label'))!.replace(
+    'Remove attached file ',
+    '',
+  );
+  expect(await readFile(join(root, csvName), 'utf8')).toBe(csv);
+  expect(await readFile(join(root, sheetName))).toEqual(sheet);
+  await page
+    .getByRole('textbox', { name: 'Ask about your paper' })
+    .fill('Summarize the attached data files.');
+  await page.getByRole('button', { name: 'Send to agent' }).click();
+  await expect.poll(() => requestBodies.some((entry) => entry.path.endsWith('/prompt'))).toBe(true);
+  const payload = requestBodies.find((entry) => entry.path.endsWith('/prompt'))!.body;
+  expect(payload.text).toContain(csvName);
+  expect(payload.text).toContain(sheetName);
+  const files = (payload.files as Array<{ uri: string }>).map((file) => fileURLToPath(file.uri));
+  expect(files).toContain(join(root, csvName));
+  expect(files).not.toContain(join(root, sheetName));
+});
+
 test('picker reports a partial import without attaching an unimported file', async () => {
   const bytes = await readFile(resolve('tests/fixtures/whiteboard-equation.png'));
   const first = join(directory, 'first.png'),

@@ -2,6 +2,7 @@ import { createClient } from '@opencode-ai/sdk/v2/gen/client';
 import { basename } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { imageMime } from '../../domain/images';
+import { isBinaryReference } from '../../domain/attachments';
 import { sensitiveAllowGlobs, sensitivePathGlobs } from '../../domain/sensitive';
 import { openCodeExecution } from './evidence';
 import { agentRequestError } from './request-error';
@@ -275,13 +276,24 @@ export class OpenCodeClassicAdapter implements HarnessAdapter {
       ...(settings?.reasoning ? { variant: settings.reasoning } : {}),
       parts: [
         { type: 'text', text: prompt },
-        ...files.map((path) => ({
-          type: 'file',
-          mime: imageMime(path) ?? 'text/plain',
-          filename: basename(path),
-          url: pathToFileURL(path).href,
-        })),
+        // Binary data/document references are named by path in the prompt and
+        // read by the agent from the paper folder; inlining them as text
+        // would corrupt them.
+        ...files
+          .filter((path) => !isBinaryReference(path))
+          .map((path) => ({
+            type: 'file',
+            mime: imageMime(path) ?? 'text/plain',
+            filename: basename(path),
+            url: pathToFileURL(path).href,
+          })),
       ],
+    });
+  }
+  async steer(id: string, text: string) {
+    // Append to the active session without replacing its cancellation tracker.
+    await this.request('POST', sessionPath(id) + '/prompt_async' + query(this.directory), {
+      parts: [{ type: 'text', text }],
     });
   }
   async interrupt(id: string) {

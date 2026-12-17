@@ -689,7 +689,9 @@ export class ProjectService {
       throw new Error('The open paper changed. Choose the file again.');
     const extension = externalReferenceExtension(source);
     if (!extension || extname(path).slice(1).toLowerCase() !== extension)
-      throw new Error('Choose a PDF, Markdown or plain-text reference file.');
+      throw new Error(
+        'Choose a PDF, document, data or text reference file. LaTeX sources must already be inside this paper folder.',
+      );
     const file = await fs.open(source, constants.O_RDONLY | constants.O_NONBLOCK);
     try {
       const before = await file.stat();

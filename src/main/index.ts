@@ -40,7 +40,13 @@ import { updateCommandSchema } from '../contracts/update';
 import { UpdateController, type ReleaseCheck, type UpdatePreferences } from './update-controller';
 import { autoUpdater } from 'electron-updater';
 import { imageMime } from '../domain/images';
-import { externalReferenceExtension, pdfMime } from '../domain/attachments';
+import {
+  CODE_REFERENCE_EXTENSIONS,
+  DATA_REFERENCE_EXTENSIONS,
+  DOCUMENT_REFERENCE_EXTENSIONS,
+  externalReferenceExtension,
+  pdfMime,
+} from '../domain/attachments';
 import {
   gitCloneRequestSchema,
   gitCommandSchema,
@@ -889,25 +895,16 @@ if (!locked) {
           properties: ['openFile', 'multiSelections'],
           filters: [
             {
-              name: 'Paper files, references and images',
-              extensions: [
-                'tex',
-                'bib',
-                'txt',
-                'md',
-                'markdown',
-                'pdf',
-                'csv',
-                'tsv',
-                'json',
-                'sty',
-                'cls',
-                'png',
-                'jpg',
-                'jpeg',
-                'webp',
-                'gif',
-              ],
+              name: 'Documents & references',
+              extensions: [...DOCUMENT_REFERENCE_EXTENSIONS],
+            },
+            {
+              name: 'Data, code & notebooks',
+              extensions: [...DATA_REFERENCE_EXTENSIONS, ...CODE_REFERENCE_EXTENSIONS],
+            },
+            {
+              name: 'Paper files & images',
+              extensions: ['tex', 'sty', 'cls', 'png', 'jpg', 'jpeg', 'webp', 'gif'],
             },
           ],
         });
@@ -934,13 +931,16 @@ if (!locked) {
                 file.path === choice.path &&
                 !file.deleted &&
                 (file.diskKind === 'text' ||
-                  (file.diskKind === 'binary' && (imageMime(choice.path) || pdfMime(choice.path)))),
+                  (file.diskKind === 'binary' &&
+                    (imageMime(choice.path) ||
+                      pdfMime(choice.path) ||
+                      externalReferenceExtension(choice.path)))),
             );
           })
         )
           return failure(
             'INVALID_REQUEST',
-            'Choose text files, PDFs or supported images inside this paper folder, or a PDF, Markdown or text reference to copy in.',
+            'Choose a paper file, reference document, data file or supported image inside this paper folder, or a document, data file or image outside it to copy in.',
             false,
           );
         const paths: string[] = [],

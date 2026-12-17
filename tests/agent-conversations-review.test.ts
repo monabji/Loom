@@ -317,3 +317,82 @@ it('passes earlier public conversation context to the newly selected harness wit
   expect(prompt).toContain('Loom diagnostic context');
   expect(prompt).toContain('buildStatusAvailable');
 });
+
+it('sends text and binary data references from the paper and rejects unknown binaries', async () => {
+  const { service } = make();
+  const submit = vi.fn(async () => {});
+  const model = { id: 'm', providerId: 'codex', name: 'Model', images: false, tools: true };
+  const ref = {
+    id: 'chat',
+    title: 'Data',
+    harness: 'codex',
+    nativeSessions: { codex: 'codex-native' },
+    history: [],
+  };
+  const files = [
+    { path: 'results.csv', diskKind: 'text', text: 'trial,score\n1,0.42\n' },
+    { path: 'measurements.xlsx', diskKind: 'binary', text: null },
+    { path: 'blob.bin', diskKind: 'binary', text: null },
+  ];
+  const state = {
+    ...service.state,
+    harness: 'codex',
+    settings: { permissionMode: 'supervised', reasoning: '' },
+    models: [model],
+    toolsAvailable: false,
+    sessionUnavailable: false,
+  };
+  Object.assign(service, {
+    adapter: { submit, ownership: 'loom' },
+    builds: { status: vi.fn(async () => null) },
+    state,
+    sessions: [ref],
+    queue: Promise.resolve(),
+    bind: async () => {},
+    projectId: 'paper',
+    persisted: '',
+    changes: {
+      unsettled: () => false,
+      begin: vi.fn(async () => ({})),
+      views: () => [],
+    },
+    projects: {
+      run: async (f: () => unknown) => f(),
+      buildContext: () => ({ root: '/paper', snapshot: { name: 'Synthetic' }, files }),
+      store: { set: vi.fn() },
+    },
+  });
+  await (service as unknown as AgentService).command({
+    type: 'send',
+    projectId: 'paper',
+    sessionId: 'chat',
+    prompt: 'Summarize the CSV and spreadsheet.',
+    model,
+    attachments: ['results.csv', 'measurements.xlsx'],
+    selection: null,
+    revision: 'revision',
+  });
+  expect(submit).toHaveBeenCalledOnce();
+  const [, prompt, , sentFiles] = submit.mock.calls[0] as unknown as [
+    string,
+    string,
+    unknown,
+    string[],
+  ];
+  expect(prompt).toContain('results.csv');
+  expect(prompt).toContain('measurements.xlsx');
+  expect(sentFiles).toEqual(['/paper/results.csv', '/paper/measurements.xlsx']);
+  (state as { running?: boolean }).running = false;
+  await expect(
+    (service as unknown as AgentService).command({
+      type: 'send',
+      projectId: 'paper',
+      sessionId: 'chat',
+      prompt: 'Read the blob.',
+      model,
+      attachments: ['blob.bin'],
+      selection: null,
+      revision: 'revision',
+    }),
+  ).rejects.toThrow('data file');
+});

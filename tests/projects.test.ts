@@ -276,16 +276,27 @@ describe('ordinary projects and persistence', () => {
   it('copies a selected external reference PDF or Markdown file into the paper', async () => {
     const pdf = Buffer.from('%PDF-1.7\nreference\n');
     const markdown = '# Notes\nA reference note.\n';
+    const csv = 'trial,score\n1,0.42\n2,0.57\n';
+    const spreadsheet = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x00, 0x01, 0xff, 0x00, 0x42]);
     const pdfSource = join(dir, 'reference.pdf'),
-      markdownSource = join(dir, 'notes.md');
+      markdownSource = join(dir, 'notes.md'),
+      csvSource = join(dir, 'results.csv'),
+      spreadsheetSource = join(dir, 'measurements.xlsx');
     await writeFile(pdfSource, pdf);
     await writeFile(markdownSource, markdown);
+    await writeFile(csvSource, csv);
+    await writeFile(spreadsheetSource, spreadsheet);
     const projectId = service.snapshot().id;
     await service.importExternalFile(projectId, pdfSource, 'loom-import-reference.pdf');
     await service.importExternalFile(projectId, markdownSource, 'loom-import-notes.md');
+    await service.importExternalFile(projectId, csvSource, 'loom-import-results.csv');
+    await service.importExternalFile(projectId, spreadsheetSource, 'loom-import-data.xlsx');
     expect(await readFile(join(root, 'loom-import-reference.pdf'))).toEqual(pdf);
     expect(await readFile(join(root, 'loom-import-notes.md'), 'utf8')).toBe(markdown);
+    expect(await readFile(join(root, 'loom-import-results.csv'), 'utf8')).toBe(csv);
+    expect(await readFile(join(root, 'loom-import-data.xlsx'))).toEqual(spreadsheet);
     expect(await readFile(pdfSource)).toEqual(pdf);
+    expect(await readFile(csvSource, 'utf8')).toBe(csv);
     await expect(
       service.importExternalFile(projectId, pdfSource, 'loom-import-reference.pdf'),
     ).rejects.toThrow();

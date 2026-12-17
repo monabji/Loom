@@ -4,6 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { spawnOwnedTool } from '../latex/tools';
 import { sensitiveAllowGlobs, sensitivePathGlobs } from '../../domain/sensitive';
+import { isBinaryReference } from '../../domain/attachments';
 import type { AgentMessage, AgentModel, AgentSettings } from '../../contracts/agent';
 
 import { detectHarness, harnessEnvironment, displayVersion } from './runtime';
@@ -426,7 +427,20 @@ export class OpenCodeAdapter implements HarnessAdapter {
     });
     await this.request('POST', path + '/prompt', {
       text: prompt,
-      files: files.map((path) => ({ uri: pathToFileURL(path).href })),
+      // Binary data/document references are named by path in the prompt and
+      // read by the agent from the paper folder instead of inlined as files.
+      files: files
+        .filter((path) => !isBinaryReference(path))
+        .map((path) => ({ uri: pathToFileURL(path).href })),
+      metadata: { loom: true },
+    });
+  }
+  async steer(sessionId: string, text: string) {
+    // Older servers read text directly, newer ones accept the prompt envelope.
+    await this.request('POST', '/api/session/' + encodeURIComponent(sessionId) + '/prompt', {
+      text,
+      prompt: { text },
+      delivery: 'steer',
       metadata: { loom: true },
     });
   }

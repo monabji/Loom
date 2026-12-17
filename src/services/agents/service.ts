@@ -18,7 +18,7 @@ import { OpenCodeClassicAdapter } from './opencode-classic';
 import { CodexAdapter } from './codex';
 import { AgentTools } from './tools';
 import { imageMime } from '../../domain/images';
-import { pdfMime } from '../../domain/attachments';
+import { externalReferenceExtension, pdfMime } from '../../domain/attachments';
 import { isSourceSaved } from '../../domain/projectState';
 import { validateImage } from './images';
 import { AgentRequestError } from './request-error';
@@ -744,10 +744,13 @@ export class AgentService {
               (f) =>
                 f.path === path &&
                 (f.diskKind === 'text' ||
-                  (f.diskKind === 'binary' && (imageMime(path) || pdfMime(path)))),
+                  (f.diskKind === 'binary' &&
+                    (imageMime(path) || pdfMime(path) || externalReferenceExtension(path)))),
             );
             if (!file)
-              throw new Error('Attach a text file, PDF or supported image from this paper.');
+              throw new Error(
+                'Attach a paper file, reference document, data file or supported image from this paper.',
+              );
             if (imageMime(path) && !model.images)
               throw new Error(
                 'This model does not report image input support. Choose an image-capable model before sending.',
