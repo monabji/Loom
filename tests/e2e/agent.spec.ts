@@ -1903,7 +1903,21 @@ test('fix this error receives dismissed build diagnostics and source context wit
   } finally {
     db.close();
   }
-  await restartElectron();
+  // Tool detection differs by machine: on a runner without TeX the guidance
+  // would offer setup instead of the saved failure's source fix. Point
+  // detection at stub tools so the source-error guidance is deterministic.
+  const stubTools = join(directory, 'stub-tools');
+  await mkdir(stubTools);
+  for (const name of ['latexmk', 'pdflatex'])
+    await writeFile(join(stubTools, name), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const texPath = process.env.LOOM_TEX_PATH;
+  process.env.LOOM_TEX_PATH = stubTools;
+  try {
+    await restartElectron();
+  } finally {
+    if (texPath === undefined) delete process.env.LOOM_TEX_PATH;
+    else process.env.LOOM_TEX_PATH = texPath;
+  }
   const guidance = page.getByRole('status', { name: 'PDF guidance' });
   await expect(guidance).toBeVisible();
   await guidance.getByRole('button', { name: 'Draft a fix request' }).click();
