@@ -55,7 +55,9 @@ beforeEach(async () => {
 afterEach(async () => {
   history.close();
   store.close();
-  await rm(directory, { recursive: true, force: true });
+  // History pruning can still be unlinking blobs while cleanup walks the tree;
+  // fs.rm retries transient ENOTEMPTY/EBUSY races instead of failing the suite.
+  await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 describe('sensitive paper paths', () => {
