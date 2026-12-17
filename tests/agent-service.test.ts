@@ -81,6 +81,36 @@ describe('Agent service native execution boundaries', () => {
     expect(state.running).toBe(false);
     expect(changes.finish).toHaveBeenCalledWith('succeeded');
   });
+  it.each(['running', 'succeeded', 'older'])(
+    'avoids duplicate compilation for a %s build',
+    async (status) => {
+      const { service, changes } = fixture(native(start + 1));
+      const request = vi.fn();
+      Object.assign(service.projects as object, {
+        buildContext: () => ({ snapshot: { rootId: 'main', sourceRevision: 'new', files: [] } }),
+      });
+      Object.assign(service, {
+        builds: {
+          statusSync: () => ({
+            current: {
+              revision: status === 'older' ? 'old' : 'new',
+              status: status === 'older' ? 'succeeded' : status,
+              settings: {},
+            },
+            settings: {},
+          }),
+          request,
+        },
+      });
+      changes.finish.mockImplementation(async () => {
+        Object.assign(changes.running().view, { changes: [{ path: 'main.tex' }] });
+      });
+      await service.refresh();
+      expect(changes.finish).toHaveBeenCalledOnce();
+      expect(changes.observe).not.toHaveBeenCalled();
+      expect(request).toHaveBeenCalledTimes(status === 'older' ? 1 : 0);
+    },
+  );
   it('shows the original author request, including newlines, instead of the native context wrapper', async () => {
     const adapter = native(start - 1);
     const prompt = 'Question\nwith a second line';
