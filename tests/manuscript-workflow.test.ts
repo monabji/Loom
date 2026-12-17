@@ -164,6 +164,61 @@ describe('manuscript workflow', () => {
     expect(manuscriptValueSchema.parse(blocked).kind).toBe('venue-blocked');
   });
 
+  it('diagnoses a fresh single-file draft before a build root is selected without editing it', async () => {
+    const fresh = join(directory, 'new-paper');
+    await mkdir(fresh);
+    const draft = '\\section{Introduction}\nDraft text without a preamble.\n';
+    const path = 'main.tex';
+    await writeFile(join(fresh, path), draft);
+    const opened = await projects.open(fresh);
+    expect(opened.rootId).toBeNull();
+    const projectId = opened.id;
+    const templateId = 'ieee-conference';
+    const command = { type: 'venue-preview' as const, projectId, templateId };
+    const blocked = await service.command(command);
+    expect(blocked.kind).toBe('venue-blocked');
+    if (blocked.kind !== 'venue-blocked') return;
+    expect(blocked.path).toBe(path);
+    expect(blocked.blockers.map((blocker) => blocker.id)).toEqual([
+      'source',
+      'documentclass',
+      'document',
+    ]);
+    expect(blocked.brief).toContain('Main file: main.tex');
+    expect(blocked.brief).toContain('Do not invent authors');
+    expect(manuscriptValueSchema.parse(blocked).kind).toBe('venue-blocked');
+    expect(projects.snapshot().rootId).toBeNull();
+    await expect(
+      service.command({
+        type: 'apply-review',
+        projectId,
+        path,
+        venue: true,
+        expectedText: draft,
+        nextText: 'Unsafe change',
+      }),
+    ).rejects.toThrow();
+    expect(projects.buildContext(projectId).files.find((file) => file.path === path)?.text).toBe(
+      draft,
+    );
+
+    await writeFile(join(fresh, 'other.tex'), '\\section{Another candidate}');
+    await projects.refresh();
+    expect(await service.command(command)).toMatchObject({
+      kind: 'venue-blocked',
+      path: null,
+      blockers: [{ id: 'source' }],
+    });
+
+    const file = projects.snapshot().files.find((entry) => entry.path === path)!;
+    await projects.command({ type: 'root', fileId: file.id });
+    expect(await service.command(command)).toMatchObject({
+      kind: 'venue-blocked',
+      path,
+      blockers: [{ id: 'documentclass' }, { id: 'document' }],
+    });
+  });
+
   it('previews, applies and checks the selected build root without touching main.tex', async () => {
     const projectId = projects.snapshot().id;
     const source =

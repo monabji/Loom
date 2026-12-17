@@ -42,15 +42,23 @@ export class ManuscriptService {
     await this.projects.current();
     return this.projects.buildContext(projectId);
   }
-  private venueRoot(projectId: string) {
+  private venueRoot(projectId: string, diagnoseDraft = false) {
     return this.projects.run(async () => {
       const context = await this.context(projectId);
-      if (!context.snapshot.rootId) return null;
+      const texFiles = context.files.flatMap((file) =>
+        file.diskKind === 'text' && file.text !== null && /\.tex$/i.test(file.path)
+          ? [{ path: file.path, text: file.text }]
+          : [],
+      );
+      if (!context.snapshot.rootId) {
+        // An incomplete single-file paper often has no auto-detected build root.
+        // Diagnose it, but never let an inferred draft become a mutation target.
+        const draft = diagnoseDraft && texFiles.length === 1 ? texFiles[0] : null;
+        return draft ? { ...draft, confirmed: false } : null;
+      }
       const { root } = this.builds.recipe(projectId);
-      const file = context.files.find((file) => file.path === root);
-      return file && file.diskKind === 'text' && file.text !== null && /\.tex$/i.test(file.path)
-        ? { path: file.path, text: file.text }
-        : null;
+      const file = texFiles.find((file) => file.path === root);
+      return file ? { ...file, confirmed: true } : null;
     });
   }
   async command(command: ManuscriptCommand): Promise<ManuscriptValue> {
@@ -169,9 +177,9 @@ export class ManuscriptService {
         return { kind: 'revision-text' as const, path: command.path, text: file.text };
       }
       case 'venue-preview': {
-        const main = await this.venueRoot(command.projectId);
+        const main = await this.venueRoot(command.projectId, true);
         const files = main ? [main] : [];
-        const plan = venueSwitchPlan(files, command.templateId);
+        const plan = venueSwitchPlan(files, command.templateId, main?.confirmed ?? false);
         if (plan.blockers.length) {
           return {
             kind: 'venue-blocked' as const,

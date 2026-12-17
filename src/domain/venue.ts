@@ -129,7 +129,11 @@ function venueBrief(
  * a document class or body, the returned brief can be handed to the assistant so
  * it can fill the gaps and finish the switch without inventing manuscript data.
  */
-export function venueSwitchPlan(files: VenueFiles, templateId: string): VenueSwitchPlan {
+export function venueSwitchPlan(
+  files: VenueFiles,
+  templateId: string,
+  hasBuildRoot = true,
+): VenueSwitchPlan {
   const template = templateById(templateId);
   if (!template) throw new Error('That venue template is not available.');
   const main = mainFile(files);
@@ -141,6 +145,14 @@ export function venueSwitchPlan(files: VenueFiles, templateId: string): VenueSwi
       detail: 'Choose a .tex build root in Project settings before switching templates.',
     });
   } else {
+    if (!hasBuildRoot) {
+      blockers.push({
+        id: 'source',
+        label: 'Build root not selected',
+        detail:
+          'Choose this draft as the build root in Project settings before applying a venue switch.',
+      });
+    }
     const { current, start, begin } = inspectSource(main.text);
     if (!current) {
       blockers.push({
