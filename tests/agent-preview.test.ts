@@ -59,81 +59,84 @@ it('locates new-source lines across inserted/deleted text and excludes non-rende
     ])[0].line,
   ).toBe(2);
 });
-it('previews only a newly completed agent turn after its matching successful PDF and never replays history', async () => {
-  const turn: AgentTurn = {
-    id: 'turn',
-    sessionId: 'chat',
-    status: 'running',
-    startedAt: 'now',
-    revision: 'before',
-    changes: [change()],
-  };
-  const openPdf = vi.fn(),
-    previewSource = vi.fn(async () => true),
-    refresh = vi.fn(async () => {});
-  const { setAgent, setBuild, setRevision } = createRoot((cleanup) => {
-    dispose = cleanup;
-    const [agent, setAgent] = createSignal({ projectId: 'p', turns: [turn] } as AgentState);
-    const [build, setBuild] = createSignal({
+it.each([true, false])(
+  'only maps completed edits to matching visible PDFs (visible=%s)',
+  async (visible) => {
+    const turn: AgentTurn = {
+      id: 'turn',
+      sessionId: 'chat',
+      status: 'running',
+      startedAt: 'now',
+      revision: 'before',
+      changes: [change()],
+    };
+    const previewSource = vi.fn(async () => true),
+      refresh = vi.fn(async () => {});
+    const { setAgent, setBuild, setRevision } = createRoot((cleanup) => {
+      dispose = cleanup;
+      const [agent, setAgent] = createSignal({ projectId: 'p', turns: [turn] } as AgentState);
+      const [build, setBuild] = createSignal({
+        projectId: 'p',
+        current: null,
+        successful: null,
+        queued: false,
+      } as BuildState);
+      const [revision, setRevision] = createSignal('after');
+      createAgentChangePreview({
+        agent,
+        project: () => ({
+          id: 'p',
+          name: 'Paper',
+          rootId: null,
+          files: [],
+          preferences: null,
+          sourceRevision: revision(),
+        }),
+        latex: {
+          state: build,
+          running: () => false,
+          stale: () => false,
+          refresh,
+          previewSource,
+        } as unknown as LatexWorkspace,
+        pdfVisible: () => visible,
+        report: vi.fn(),
+      });
+      return { setAgent, setBuild, setRevision };
+    });
+    setAgent({
+      projectId: 'p',
+      turns: [{ ...turn, status: 'succeeded', resultRevision: 'after' }],
+    } as AgentState);
+    expect(refresh).toHaveBeenCalled();
+    setBuild({
       projectId: 'p',
       current: null,
-      successful: null,
       queued: false,
+      successful: { id: 'old', revision: 'before' },
     } as BuildState);
-    const [revision, setRevision] = createSignal('after');
-    createAgentChangePreview({
-      agent,
-      project: () => ({
-        id: 'p',
-        name: 'Paper',
-        rootId: null,
-        files: [],
-        preferences: null,
-        sourceRevision: revision(),
-      }),
-      latex: {
-        state: build,
-        running: () => false,
-        stale: () => false,
-        refresh,
-        previewSource,
-      } as unknown as LatexWorkspace,
-      openPdf,
-      report: vi.fn(),
-    });
-    return { setAgent, setBuild, setRevision };
-  });
-  setAgent({
-    projectId: 'p',
-    turns: [{ ...turn, status: 'succeeded', resultRevision: 'after' }],
-  } as AgentState);
-  expect(refresh).toHaveBeenCalled();
-  setBuild({
-    projectId: 'p',
-    current: null,
-    queued: false,
-    successful: { id: 'old', revision: 'before' },
-  } as BuildState);
-  expect(previewSource).not.toHaveBeenCalled();
-  setRevision('newer-human-edit');
-  setBuild({
-    projectId: 'p',
-    current: null,
-    queued: false,
-    successful: { id: 'pdf', revision: 'after' },
-  } as BuildState);
-  expect(previewSource).not.toHaveBeenCalled();
-  setRevision('after');
-  await Promise.resolve();
-  await Promise.resolve();
-  expect(previewSource).toHaveBeenCalledWith(
-    { path: 'sections/results.tex', line: 2, column: 0 },
-    'after',
-  );
-  expect(openPdf).toHaveBeenCalledTimes(1);
-  setAgent({
-    projectId: 'p',
-    turns: [{ ...turn, status: 'succeeded', resultRevision: 'after' }],
-  } as AgentState);
-  expect(openPdf).toHaveBeenCalledTimes(1);
-});
+    expect(previewSource).not.toHaveBeenCalled();
+    setRevision('newer-human-edit');
+    setBuild({
+      projectId: 'p',
+      current: null,
+      queued: false,
+      successful: { id: 'pdf', revision: 'after' },
+    } as BuildState);
+    expect(previewSource).not.toHaveBeenCalled();
+    setRevision('after');
+    await Promise.resolve();
+    await Promise.resolve();
+    if (visible)
+      expect(previewSource).toHaveBeenCalledWith(
+        { path: 'sections/results.tex', line: 2, column: 0 },
+        'after',
+      );
+    expect(previewSource).toHaveBeenCalledTimes(visible ? 1 : 0);
+    setAgent({
+      projectId: 'p',
+      turns: [{ ...turn, status: 'succeeded', resultRevision: 'after' }],
+    } as AgentState);
+    expect(previewSource).toHaveBeenCalledTimes(visible ? 1 : 0);
+  },
+);

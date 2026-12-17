@@ -119,6 +119,9 @@ test('static branding and dismissible PDF guidance survive polling and show new 
     ipcMain.on('test:build-state', (_event, next: BuildState) => {
       state = next;
     });
+    ipcMain.on('test:finish-queue', () => {
+      state!.queued = false;
+    });
     ipcMain.on('test:next-build', () => {
       state!.current!.id = 'synthetic-failure-2';
     });
@@ -167,6 +170,12 @@ test('static branding and dismissible PDF guidance survive polling and show new 
   }, state);
   await page.locator('.compile-source').click();
   const guidance = page.getByRole('status', { name: 'PDF guidance' });
+  await expect(page.locator('.compile-source')).toBeDisabled();
+  await expect(page.locator('.build-status')).toHaveText('Creating PDF…');
+  await expect(guidance).toBeHidden();
+  await app.evaluate(({ ipcMain }) => {
+    ipcMain.emit('test:finish-queue');
+  });
   await expect(guidance).toContainText('LaTeX did not recognise a command');
   const dismiss = guidance.getByRole('button', { name: 'Dismiss PDF guidance' });
   await dismiss.focus();
@@ -174,7 +183,7 @@ test('static branding and dismissible PDF guidance survive polling and show new 
   await expect(guidance).toBeHidden();
   await expect(page.locator('.build-status')).toBeFocused();
   // A fresh status response must not resurrect the dismissed build's message.
-  await page.waitForTimeout(1500);
+  await page.locator('.compile-source').click();
   await expect(guidance).toBeHidden();
   await expect(page.locator('.build-status')).toHaveText('PDF needs attention');
   await page.locator('.build-status').click();
@@ -183,6 +192,7 @@ test('static branding and dismissible PDF guidance survive polling and show new 
   await app.evaluate(({ ipcMain }) => {
     ipcMain.emit('test:next-build');
   });
+  await page.locator('.compile-source').click();
   await expect(guidance).toBeVisible();
   await page.screenshot({ path: 'artifacts/pdf-guidance-dismissible-wide.png' });
   await dimensions(720, 540);
@@ -213,6 +223,7 @@ test('missing-tool build setup remains honest and source stays editable', async 
   await expect(modal.getByRole('button', { name: 'LaTeX installation guide' })).toBeVisible();
   await expect(modal.getByLabel('LaTeX engine', { exact: true })).not.toBeVisible();
   await modal.getByRole('button', { name: 'Close dialog' }).click();
+  await expect(page.getByRole('button', { name: 'Draft a fix request' })).toHaveCount(0);
   await page.locator('.cm-content').press('Control+End');
   await page.locator('.cm-content').pressSequentially('% still editable');
   await expect.poll(() => readFile(join(root, 'main.tex'), 'utf8')).toContain('% still editable');

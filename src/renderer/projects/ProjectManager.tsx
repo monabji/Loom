@@ -10,6 +10,7 @@ export function ProjectManager(props: {
   error: string;
   current?: string;
   onContinue: () => void;
+  recovery?: { label: string; run: () => void } | null;
   onChoose: (choice: ProjectChoice) => void;
   onOpen: (id: string) => Promise<void>;
   onAppearance: () => void;
@@ -217,9 +218,26 @@ export function ProjectManager(props: {
         <Show when={error() || props.error}>
           <div class="library-error" role="alert">
             {error() || props.error}
-            <button class="text-button" disabled={loading()} onClick={() => void refresh()}>
-              Refresh library
-            </button>
+            <Show
+              when={error()}
+              fallback={
+                <Show when={props.recovery}>
+                  {(action) => (
+                    <button
+                      class="text-button"
+                      disabled={props.pending}
+                      onClick={() => action().run()}
+                    >
+                      {action().label}
+                    </button>
+                  )}
+                </Show>
+              }
+            >
+              <button class="text-button" disabled={loading()} onClick={() => void refresh()}>
+                Refresh library
+              </button>
+            </Show>
           </div>
         </Show>
         <Show when={props.current}>

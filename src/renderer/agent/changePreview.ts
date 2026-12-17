@@ -69,7 +69,7 @@ export function createAgentChangePreview(props: {
   agent: () => AgentState | null;
   project: () => ProjectSnapshot | null;
   latex: LatexWorkspace;
-  openPdf: () => void;
+  pdfVisible: () => boolean;
   report: (message: string) => void;
 }) {
   let projectId = '';
@@ -92,8 +92,14 @@ export function createAgentChangePreview(props: {
       setPending(null);
       return;
     }
+    if (state.running) setPending(null);
     for (const turn of state.turns) {
-      if (turn.status === 'succeeded' && seen.get(turn.id) === 'running' && turn.resultRevision) {
+      if (
+        !state.running &&
+        turn.status === 'succeeded' &&
+        seen.get(turn.id) === 'running' &&
+        turn.resultRevision
+      ) {
         const locations = changeLocations(turn.changes);
         if (locations.length) {
           setPending({ id: turn.id, revision: turn.resultRevision, locations });
@@ -110,9 +116,10 @@ export function createAgentChangePreview(props: {
     const timeout = setTimeout(() => {
       if (pending()?.id === target.id) {
         setPending(null);
-        props.report(
-          'Automatic change preview is waiting for a matching PDF. Update the PDF after saving your latest writing.',
-        );
+        if (props.pdfVisible())
+          props.report(
+            'Automatic change preview is waiting for a matching PDF. Update the PDF after saving your latest writing.',
+          );
       }
     }, 120000);
     onCleanup(() => {
@@ -150,21 +157,13 @@ export function createAgentChangePreview(props: {
     mapping = key;
     untrack(() => {
       void (async () => {
-        let mapped = false;
         for (const location of target.locations) {
           if (pending()?.id !== target.id) return;
-          if (await props.latex.previewSource(location, target.revision)) {
-            mapped = true;
+          if (!props.pdfVisible() || (await props.latex.previewSource(location, target.revision)))
             break;
-          }
         }
         if (pending()?.id !== target.id) return;
         setPending(null);
-        if (mapped) props.openPdf();
-        else
-          props.report(
-            'PDF updated. The changed passage has no source mapping; use the source review to inspect it.',
-          );
       })().catch(() => {
         if (pending()?.id !== target.id) return;
         setPending(null);

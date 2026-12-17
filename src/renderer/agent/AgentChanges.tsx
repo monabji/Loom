@@ -23,6 +23,7 @@ export function selectedChange(agent: AgentWorkspace, selection: ChangeSelection
 }
 export function AgentChanges(props: {
   agent: AgentWorkspace;
+  onPreview?: () => void;
   onSelect: (selection: ChangeSelection) => void;
   onClose: () => void;
   undo: ChangeSelection[] | null;
@@ -96,6 +97,11 @@ export function AgentChanges(props: {
               </button>
             </div>
           </div>
+          <Show when={props.onPreview}>
+            <button class="text-button" onClick={() => props.onPreview?.()}>
+              View change in PDF
+            </button>
+          </Show>
           <Show when={!collapsed()}>
             <div class="agent-merge-files">
               <For each={entries()}>

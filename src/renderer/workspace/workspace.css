@@ -1548,9 +1548,24 @@ kbd {
   color: var(--text-muted);
   font-size: 11px;
 }
+.agent-workspace-panel[hidden] {
+  display: none;
+}
+.editor-statusbar .chat-visibility {
+  flex: none;
+  padding: 2px 4px;
+  font-size: 12px;
+}
+.editor-statusbar .readonly-label,
+.editor-statusbar .document-stats {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 1;
+}
 .editor-statusbar .readonly-label {
   display: block;
-  flex-shrink: 0;
   font-size: inherit;
 }
 .document-path {
@@ -2375,8 +2390,16 @@ dialog:has(.agent-image-expanded-canvas) {
   font-size: 11px;
   margin: 8px 0;
 }
-.agent-message-tool {
-  margin: 5px 0;
+.agent-messages .agent-message.agent-message-tool {
+  margin: 4px 0;
+  font-size: 12px;
+}
+.agent-tool-group > summary {
+  cursor: pointer;
+  padding: 3px 6px;
+}
+.agent-tool-group > summary:hover {
+  color: var(--text-primary);
 }
 .agent-execution {
   margin-top: 6px;
@@ -2424,7 +2447,10 @@ dialog:has(.agent-image-expanded-canvas) {
   transform: rotate(90deg);
 }
 .agent-tool-name {
-  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   color: var(--text-primary);
   font-weight: 600;
 }
@@ -3623,4 +3649,34 @@ svg[data-icon='download'] {
 
 dialog.modal-wide {
   width: min(880px, calc(100vw - 32px));
+}
+.conflict-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-block: 8px;
+}
+.conflict-comparison h4 {
+  font-size: 12px;
+  margin-bottom: 5px;
+}
+.conflict-comparison mark {
+  background: color-mix(in srgb, var(--icon-build) 24%, transparent);
+  color: inherit;
+}
+.source-toolbar .compile-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  padding: 6px;
+  white-space: nowrap;
+}
+.composer-actions:has(.fix-draft-hint) {
+  flex-wrap: wrap;
+}
+.fix-draft-hint {
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-left: auto;
 }

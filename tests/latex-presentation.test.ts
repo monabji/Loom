@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { compilerDiagnostics } from '../src/services/latex/diagnostics';
-import { pdfIssue } from '../src/renderer/latex/presentation';
+import { pdfIssue, pdfProgress } from '../src/renderer/latex/presentation';
 import { defaultBuildSettings, type BuildState } from '../src/contracts/latex';
 import type { ProjectSnapshot } from '../src/contracts/project';
 const project = {
@@ -63,4 +63,14 @@ it('shows the real build error after package warnings and keeps successful-build
   expect(issue?.detail).not.toContain('Shell escape');
   expect(issue?.location).toMatchObject({ path: 'multi-file/main.tex', line: 7 });
   expect(pdfIssue(project, { ...failed, current: { ...current, status: 'succeeded' } })).toBeNull();
+});
+
+it('keeps one stable preview status until agent work and queued builds settle', () => {
+  expect(pdfProgress(failed, true)).toBe('Assistant working…');
+  expect(
+    pdfProgress({ ...failed, current: { ...failed.current!, status: 'succeeded' } }, true),
+  ).toBe('Assistant working…');
+  expect(pdfProgress({ ...failed, queued: true }, false)).toBe('Creating PDF…');
+  expect(pdfProgress(failed, false)).toBeNull();
+  expect(pdfIssue(project, failed)).toBeTruthy();
 });

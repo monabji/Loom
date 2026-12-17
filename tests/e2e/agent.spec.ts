@@ -387,6 +387,9 @@ test.beforeEach(async () => {
             id: 'computation',
             type: 'assistant',
             content: [
+              ...(String(body.text).includes('multiple steps')
+                ? [{ type: 'tool', id: 'inspect', name: 'read', state: { status: 'completed' } }]
+                : []),
               {
                 type: 'tool',
                 id: 'calc',
@@ -598,6 +601,14 @@ test('real Electron agent flow: context, permissions, retained questions, stream
   await expect(page.getByRole('button', { name: 'Send to agent', exact: true })).toBeVisible();
   const panel = page.locator('.agent-workspace-panel');
   const initialHeight = (await panel.boundingBox())!.height;
+  const editor = page.locator('.cm-editor').first();
+  const editorHeight = (await editor.boundingBox())!.height;
+  await page.getByRole('button', { name: 'Hide chat', exact: true }).click();
+  await expect(panel).toBeHidden();
+  await expect.poll(async () => (await editor.boundingBox())!.height).toBeGreaterThan(editorHeight);
+  await page.getByRole('button', { name: 'Show chat', exact: true }).click();
+  await expect(panel).toBeVisible();
+  await expect.poll(async () => (await panel.boundingBox())!.height).toBe(initialHeight);
   await page.getByRole('button', { name: 'Resize conversation', exact: true }).focus();
   await page.keyboard.press('ArrowDown');
   await expect.poll(async () => (await panel.boundingBox())!.height).toBeLessThan(initialHeight);
@@ -697,6 +708,9 @@ test('partial cancellation, retained draft and project chat continuation after r
     .fill('Perform a partial operation.');
   await page.getByRole('button', { name: 'Send to agent', exact: true }).click();
   await expect(page.getByText('First file updated; continuing…', { exact: true })).toBeVisible();
+  await expect(page.locator('.build-status')).toHaveText('Assistant working…');
+  await expect(page.locator('.pdf-feedback')).toBeHidden();
+  await expect(page.locator('.pdf-build-freshness')).toBeHidden();
   const thinking = page.locator('.agent-activity');
   await expect(thinking).toContainText('Thinking');
   await expect(thinking.locator('.agent-activity-dots > span')).toHaveCount(3);
@@ -711,6 +725,7 @@ test('partial cancellation, retained draft and project chat continuation after r
     .fill('Keep this next draft across reconnect.');
   await page.getByRole('button', { name: 'Stop agent request', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Send to agent', exact: true })).toBeVisible();
+  await expect(page.locator('.build-status')).not.toHaveText('Assistant working…');
   await page.getByRole('button', { name: 'Review main.tex', exact: true }).click();
   await expect(page.getByRole('region', { name: 'Merge Changes', exact: true })).toContainText(
     'cancelled request',
@@ -1396,6 +1411,22 @@ test('a transient status-read failure keeps the connection and reports unavailab
   ).toHaveLength(1);
 });
 
+test('consecutive tools collapse into a keyboard-accessible summary', async () => {
+  await connect();
+  await page
+    .getByRole('textbox', { name: 'Ask about your paper' })
+    .fill('Run native computation with multiple steps.');
+  await page.getByRole('button', { name: 'Send to agent' }).click();
+  const summary = page.locator('.agent-tool-group > summary');
+  await expect(summary).toHaveText('2 steps');
+  await expect(page.getByText('The result is 4.')).toBeVisible();
+  await expect(page.locator('.agent-execution')).toHaveCount(0);
+  await summary.press('Enter');
+  await expect(page.locator('.agent-tool-name')).toHaveText(['read', 'bash']);
+  await summary.press('Enter');
+  await expect(page.locator('.agent-execution')).toHaveCount(0);
+});
+
 test('native computation activity exposes the reported command and result', async () => {
   await connect();
   await dimensions(720, 540);
@@ -1619,6 +1650,7 @@ test('packaged large project stays editable during compilation and streamed agen
     const completed = await completion;
     if ('error' in completed) throw new Error(completed.error);
     metrics.buildRequestToReadyObservedMs = completed.observedAt - compileStart;
+    await expect(buildStatus).not.toHaveText('Assistant working…', { timeout: 180_000 });
     metrics.postBuildStatus = await buildStatus.textContent();
     expect(metrics.postBuildStatus, 'Native compilation must succeed after gate release.').toMatch(
       /^(PDF ready|Changes not in PDF)$/,
@@ -1821,6 +1853,13 @@ test('fix this error receives dismissed build diagnostics and source context wit
   await restartElectron();
   const guidance = page.getByRole('status', { name: 'PDF guidance' });
   await expect(guidance).toBeVisible();
+  await guidance.getByRole('button', { name: 'Draft a fix request' }).click();
+  const draft = page.getByRole('textbox', { name: 'Ask about your paper' });
+  await expect(draft).toBeFocused();
+  await expect(draft).toHaveValue(/Current build guidance/);
+  await expect(page.getByText('Review and send', { exact: true })).toBeVisible();
+  await draft.fill('');
+  await expect(page.getByText('Review and send', { exact: true })).toBeHidden();
   await guidance.getByRole('button', { name: 'Dismiss PDF guidance' }).click();
   await expect(guidance).toBeHidden();
   await connect();

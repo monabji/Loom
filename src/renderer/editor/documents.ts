@@ -50,19 +50,40 @@ export type LiveDocument = {
 };
 export function createProjectWorkspace(
   report: (message: string) => void,
-  options: { libraryFirst?: boolean } = {},
+  options: { libraryFirst?: boolean; openChoice?: (choice: ProjectChoice) => void } = {},
 ) {
   const [project, setProject] = createSignal<ProjectSnapshot | null>(null),
     [active, setActive] = createSignal(''),
     [tabs, setTabs] = createSignal<string[]>([]),
     [pending, setPending] = createSignal(false),
-    [error, setError] = createSignal(''),
+    [error, setMessage] = createSignal(''),
+    [recovery, setRecovery] = createSignal<{
+      label: string;
+      run: () => void;
+      operation?: ProjectCommand['type'];
+    } | null>(null),
     [storageError, setStorageError] = createSignal(''),
     [version, setVersion] = createSignal(0),
     [editVersion, setEditVersion] = createSignal(0),
     [font, setFont] = createSignal(14),
     [wrap, setWrap] = createSignal(true),
     [storedLayout, setStoredLayout] = createSignal<Layout | null>(null);
+  function setError(message: string, action: ReturnType<typeof recovery> = null) {
+    setRecovery(action);
+    setMessage(message);
+  }
+  function choiceError(message: string, choice: ProjectChoice | { projectId: string }) {
+    const retry = typeof choice === 'string' && choice !== 'main-folder' ? choice : 'open';
+    setError(message, {
+      label:
+        retry === 'open'
+          ? 'Choose another folder'
+          : retry === 'import-zip'
+            ? 'Choose another ZIP'
+            : 'Try again',
+      run: () => void (options.openChoice ?? choose)(retry),
+    });
+  }
   const docs = new Map<string, LiveDocument>(),
     timers = new Map<string, ReturnType<typeof setTimeout>>(),
     carets = new Map<string, Caret>();
@@ -174,9 +195,22 @@ export function createProjectWorkspace(
       const result = await window.loom.project(c);
       if (disposed) return;
       if (result.ok) {
-        setError('');
+        if (!recovery() || recovery()?.operation === c.type) setError('');
         accept(result.value, ack);
-      } else setError(result.error.message);
+      } else {
+        const path = 'fileId' in c && project()?.files.find((f) => f.id === c.fileId)?.path;
+        const message = path ? path + ' — ' + result.error.message : result.error.message;
+        setError(
+          message,
+          c.type === 'sync'
+            ? { operation: c.type, label: 'Retry save', run: () => void flush(c.fileId) }
+            : c.type === 'load'
+              ? { operation: c.type, label: 'Reopen file', run: () => void select(c.fileId) }
+              : c.type === 'refresh'
+                ? { operation: c.type, label: 'Refresh files', run: () => void command(c) }
+                : null,
+        );
+      }
       return result;
     };
     const next = queue.then(run);
@@ -416,7 +450,10 @@ export function createProjectWorkspace(
         ...(directory ? { directory } : {}),
       });
       if (!result.ok) {
-        setError(result.error.message);
+        setError(result.error.message, {
+          label: 'Try creating file again',
+          run: () => void newFile(directory),
+        });
         return;
       }
       if (!result.value) return;
@@ -457,7 +494,7 @@ export function createProjectWorkspace(
           report(`Opened ${result.value.name}.`);
           return result.value;
         }
-      } else setError(result.error.message);
+      } else choiceError(result.error.message, choice);
     } finally {
       setPending(false);
     }
@@ -623,6 +660,7 @@ export function createProjectWorkspace(
     editVersion,
     pending,
     error: () => storageError() || error(),
+    recovery: () => (storageError() ? null : recovery()),
     loading: () => {
       version();
       return !!file() && file()?.text !== null && !docs.get(active())?.initialized;

@@ -207,3 +207,24 @@ it('does not dispatch a canceled research query after a queued document operatio
   await pending;
   expect(research).not.toHaveBeenCalled();
 });
+it('offers a folder picker after opening fails and keeps it through background refresh', async () => {
+  const openChoice = vi.fn();
+  vi.stubGlobal('window', {
+    loom: {
+      chooseProject: async () => ({ ok: false, error: { message: 'Folder unavailable' } }),
+      project: async () => ({ ok: true, value: null }),
+      onServiceEvent: () => () => {},
+      onCloseRequest: () => () => {},
+    },
+  });
+  const workspace = createRoot((dispose) => {
+    cleanup = dispose;
+    return createProjectWorkspace(() => {}, { openChoice });
+  });
+  await workspace.choose('open');
+  await workspace.command({ type: 'current' });
+  expect(workspace.error()).toBe('Folder unavailable');
+  expect(workspace.recovery()?.label).toBe('Choose another folder');
+  workspace.recovery()?.run();
+  expect(openChoice).toHaveBeenCalledWith('open');
+});

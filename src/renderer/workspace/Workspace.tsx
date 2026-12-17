@@ -9,7 +9,8 @@ import {
   selectedChange,
   type ChangeSelection,
 } from '../agent/AgentChanges';
-import { createAgentChangePreview } from '../agent/changePreview';
+import { ConflictComparison } from '../editor/ConflictComparison';
+import { changeLocations, createAgentChangePreview } from '../agent/changePreview';
 import { createAgentWorkspace } from '../agent/workspace';
 import {
   AgentChats,
@@ -22,7 +23,7 @@ import { createLatexWorkspace } from '../latex/workspace';
 import { createManuscriptWorkspace } from '../manuscript/workspace';
 import { ManuscriptStudio } from '../manuscript/ManuscriptStudio';
 import { BuildFeedback } from '../latex/BuildFeedback';
-import { pdfIssue, pdfStatus } from '../latex/presentation';
+import { pdfIssue, pdfProgress, pdfStatus } from '../latex/presentation';
 import type { ProjectChoice } from '../../contracts/project';
 import { createProjectWorkspace } from '../editor/documents';
 import { SourceEditor, type DocumentStats } from '../editor/SourceEditor';
@@ -104,7 +105,10 @@ export function Workspace() {
     onCleanup(() => clearTimeout(timer));
   });
   const [libraryOpen, setLibraryOpen] = createSignal(true);
-  const projects = createProjectWorkspace(setNotice, { libraryFirst: true });
+  const projects = createProjectWorkspace(setNotice, {
+    libraryFirst: true,
+    openChoice: (choice) => void openProject(choice),
+  });
   const [returningToLibrary, setReturningToLibrary] = createSignal(false);
   let navigationTransition: ViewTransition | undefined;
   function navigateLibrary(open: boolean) {
@@ -426,22 +430,57 @@ export function Workspace() {
       else if (narrow()) pdf?.focus();
     });
   };
+  const pdfLabel = () => (latex.state()?.successful ? 'Update PDF' : 'Create PDF');
+  const buildBusy = () => latex.busy() || latex.running() || !!latex.state()?.queued;
+  const RecoveryAction = () => (
+    <Show when={projects.recovery()}>
+      {(action) => (
+        <button disabled={projects.pending()} onClick={() => action().run()}>
+          {action().label}
+        </button>
+      )}
+    </Show>
+  );
+  const assistantWorking = () => agent.submitting() || !!agent.state()?.running;
+  const pdfActivity = () => pdfProgress(latex.state(), assistantWorking());
   const issue = () => pdfIssue(projects.project(), latex.state());
   const [dismissedPdfIssue, setDismissedPdfIssue] = createSignal('');
   // Polling replaces state objects. Identify the message by its build and content,
   // so dismissal survives refreshes but never hides a new attempt or problem.
   const pdfIssueKey = () =>
     JSON.stringify([projects.project()?.id, latex.state()?.current?.id, issue()]);
-  const visiblePdfIssue = () => (dismissedPdfIssue() === pdfIssueKey() ? null : issue());
+  const visiblePdfIssue = () =>
+    pdfActivity() || dismissedPdfIssue() === pdfIssueKey() ? null : issue();
   const showPdf = () => update({ pdfOpen: true, mode: narrow() ? 'pdf' : 'split' });
   createAgentChangePreview({
     agent: agent.state,
     project: projects.project,
     latex,
-    openPdf: showPdf,
+    pdfVisible,
     report: setNotice,
   });
+  const previewChange = createMemo(() => {
+    if (assistantWorking() || buildBusy() || latex.stale()) return;
+    const revision = latex.state()?.successful?.revision;
+    if (!revision || projects.project()?.sourceRevision !== revision) return;
+    const turn = agent
+      .state()
+      ?.turns.find(
+        (t) => t.resultRevision === revision && t.changes.some((c) => c.review === 'pending'),
+      );
+    if (!turn) return;
+    const locations = changeLocations(turn.changes.filter((c) => c.review === 'pending'));
+    if (!locations.length) return;
+    return async () => {
+      showPdf();
+      for (const location of locations) {
+        if (await latex.previewSource(location, revision)) return;
+      }
+      setNotice('The PDF is open, but Loom could not locate the changed passage.');
+    };
+  });
   async function createPdf(checkSetup = true) {
+    if (buildBusy()) return;
     showPdf();
     if (
       chooseMain() ||
@@ -646,7 +685,7 @@ export function Workspace() {
       },
       {
         id: 'build',
-        label: latex.running() ? 'Stop the current build' : 'Build or update PDF',
+        label: latex.running() ? 'Stop the current build' : pdfLabel(),
         group: 'PDF',
         icon: latex.running() ? 'stop' : 'build',
         shortcut: latex.running() ? undefined : `${modKey} B`,
@@ -1061,6 +1100,7 @@ export function Workspace() {
         <ProjectManager
           pending={projects.pending()}
           error={projects.error()}
+          recovery={projects.recovery()}
           current={projects.project()?.name}
           onContinue={() => navigateLibrary(false)}
           onChoose={(choice) => void openProject(choice)}
@@ -1485,20 +1525,19 @@ export function Workspace() {
               </button>
               <Show when={projects.project()}>
                 <button
-                  class="icon-button compile-source"
-                  aria-label={
-                    latex.running()
-                      ? 'Stop'
-                      : latex.state()?.successful
-                        ? 'Update PDF'
-                        : 'Create PDF'
-                  }
-                  title={latex.running() ? 'Stop build' : 'Build PDF'}
-                  disabled={latex.busy()}
-                  onClick={() => (latex.running() ? void latex.cancel() : void createPdf())}
+                  class="text-button compile-source"
+                  title={pdfLabel()}
+                  disabled={buildBusy()}
+                  onClick={() => void createPdf()}
                 >
-                  <Icon name={latex.running() ? 'stop' : 'build'} />
+                  <Icon name="build" size={16} />
+                  {pdfLabel()}
                 </button>
+                <Show when={latex.running() && !pdfVisible()}>
+                  <button class="text-button" onClick={() => void latex.cancel()}>
+                    Stop build
+                  </button>
+                </Show>
               </Show>
               <Show when={projects.project()}>
                 <IconButton
@@ -1537,22 +1576,30 @@ export function Workspace() {
             <Show when={projects.error()}>
               <div role="alert" class="project-error">
                 {projects.error()}
-                <button onClick={() => void projects.flush()}>Retry save</button>
+                <RecoveryAction />
               </div>
             </Show>
             <Show when={projects.file()?.conflict && projects.file()?.text !== null}>
               <section class="conflict-panel" aria-label="File conflict">
                 <h3>External changes need review</h3>
-                <p>Your text and the disk version are preserved. Choose which version to keep.</p>
-                <details>
-                  <summary>Compare baseline and disk</summary>
-                  <h4>Last synchronized</h4>
-                  <pre>{projects.file()?.baseline ?? '(missing)'}</pre>
-                  <h4>Current disk</h4>
-                  <pre>{projects.file()?.disk ?? '(deleted or binary)'}</pre>
-                </details>
-                <button onClick={() => void resolveFile('local')}>Keep local text</button>
-                <button onClick={() => void resolveFile('disk')}>Use disk version</button>
+                <p>Choose which version of {projects.file()?.path} to keep.</p>
+                <ConflictComparison
+                  local={(() => {
+                    projects.editVersion();
+                    return (
+                      projects.live(projects.active())?.doc.getText('source').toString() ??
+                      projects.file()?.text ??
+                      ''
+                    );
+                  })()}
+                  disk={projects.file()?.disk ?? null}
+                />
+                <button onClick={() => void resolveFile('local')}>
+                  Keep local text · replace outside version
+                </button>
+                <button onClick={() => void resolveFile('disk')}>
+                  Use disk version · replace your edits
+                </button>
               </section>
             </Show>
             <Show when={projects.file()?.conflict && projects.file()?.text === null}>
@@ -1562,7 +1609,7 @@ export function Workspace() {
                 <button onClick={() => void resolveFile('disk')}>Reload asset</button>
               </section>
             </Show>
-            <Show when={latex.error()}>
+            <Show when={!pdfActivity() && latex.error()}>
               <div class="project-error" role="alert">
                 {latex.error()}
                 <button onClick={() => setDialog('build')}>PDF help</button>
@@ -1709,9 +1756,28 @@ export function Workspace() {
                   </span>
                 )}
               </Show>
+              <button
+                type="button"
+                class="text-button chat-visibility"
+                aria-controls="agent-panel"
+                aria-expanded={!agent.hidden()}
+                onClick={() => agent.setHidden(!agent.hidden())}
+              >
+                {agent.hidden()
+                  ? agent.state()?.permissions.length || agent.state()?.questions.length
+                    ? 'Show chat · Reply needed'
+                    : agent.state()?.running
+                      ? 'Show chat · Working'
+                      : 'Show chat'
+                  : 'Hide chat'}
+              </button>
             </div>
-            <AgentImagePreview agent={agent} />
+            <Show when={!agent.hidden()}>
+              <AgentImagePreview agent={agent} />
+            </Show>
             <div
+              id="agent-panel"
+              hidden={agent.hidden()}
               class="agent-workspace-panel"
               classList={{ expanded: agent.open() }}
               style={{ '--chat-height': `${chatHeight()}%` }}
@@ -1746,6 +1812,7 @@ export function Workspace() {
               <AgentConversation agent={agent} onNewChat={newChat} />
               <AgentChanges
                 agent={agent}
+                onPreview={previewChange()}
                 onSelect={selectReview}
                 onClose={closeReview}
                 undo={undoChanges()}
@@ -1773,11 +1840,19 @@ export function Workspace() {
                 onClick={() => (projects.project() ? setDialog('build') : setDialog('projects'))}
               >
                 <Icon
-                  name={latex.running() ? 'refresh' : latex.state()?.successful ? 'check' : 'info'}
+                  name={
+                    pdfActivity()
+                      ? 'refresh'
+                      : !issue() && latex.state()?.successful
+                        ? 'check'
+                        : 'info'
+                  }
                   size={17}
                 />
                 <span>
-                  {example() ? 'Example preview' : pdfStatus(latex.state(), latex.stale())}
+                  {example()
+                    ? 'Example preview'
+                    : (pdfActivity() ?? pdfStatus(latex.state(), latex.stale()))}
                 </span>
                 <Icon name="down" size={14} />
               </button>
@@ -1814,16 +1889,25 @@ export function Workspace() {
                     const instruction =
                       'Fix this error. Use the build diagnostics and source context, explain the likely cause before editing, and preserve unrelated writing.';
                     const previous = agent.draft().trim();
-                    agent.setDraft(
-                      previous
-                        ? `${previous}\n\n${instruction}`
-                        : `${instruction}${problem ? `\n\nCurrent build guidance: ${problem.title}. ${problem.detail}` : ''}`,
-                    );
+                    const draft = [
+                      previous,
+                      instruction,
+                      problem && `Current build guidance: ${problem.title}. ${problem.detail}`,
+                    ]
+                      .filter(Boolean)
+                      .join('\n\n');
+                    if (draft.length > 50000) {
+                      setNotice('Shorten your draft before adding a fix request.');
+                      return;
+                    }
+                    agent.setDraft(draft);
+                    agent.setFixDraft(true);
+                    if (!sourceVisible()) focusMode('source');
                     agent.setOpen(true);
                     setNotice(
                       'Build error added to the assistant draft. Review it before sending.',
                     );
-                    requestAnimationFrame(() =>
+                    afterLayout(() =>
                       document.querySelector<HTMLTextAreaElement>('.agent-prompt')?.focus(),
                     );
                   }}
@@ -1846,27 +1930,23 @@ export function Workspace() {
                           <EmptyState
                             icon="file"
                             title={
-                              latex.running() ? 'Your PDF is on its way' : 'See your paper as a PDF'
+                              assistantWorking()
+                                ? 'Waiting for the assistant'
+                                : pdfActivity()
+                                  ? 'Your PDF is on its way'
+                                  : 'See your paper as a PDF'
                             }
                           >
                             <p>
-                              {latex.running()
-                                ? 'You can keep writing while Loom prepares your paper.'
-                                : projects.project()
-                                  ? 'Your paper is ready. Create its PDF to read, check and share it.'
-                                  : 'Open a paper to see its pages here.'}
+                              {assistantWorking()
+                                ? 'You can keep writing while the assistant works.'
+                                : pdfActivity()
+                                  ? 'You can keep writing while Loom prepares your paper.'
+                                  : projects.project()
+                                    ? 'Your paper is ready. Create its PDF to read, check and share it.'
+                                    : 'Open a paper to see its pages here.'}
                             </p>
-                            <Show
-                              when={!latex.running()}
-                              fallback={
-                                <button
-                                  class="secondary-button"
-                                  onClick={() => void latex.cancel()}
-                                >
-                                  Stop
-                                </button>
-                              }
-                            >
+                            <Show when={!pdfActivity()}>
                               <button
                                 class="primary-button"
                                 disabled={latex.busy()}
@@ -1874,7 +1954,7 @@ export function Workspace() {
                                   projects.project() ? void createPdf() : setDialog('projects')
                                 }
                               >
-                                {projects.project() ? 'Create PDF' : 'Open a paper'}
+                                {projects.project() ? pdfLabel() : 'Open a paper'}
                               </button>
                             </Show>
                           </EmptyState>
@@ -1894,16 +1974,18 @@ export function Workspace() {
                 </>
               }
             >
-              <div class="pdf-build-freshness" role="status">
-                {latex.stale()
-                  ? 'Your latest changes are not in this PDF yet'
-                  : 'Up to date with your writing'}
-                <Show when={latex.stale()}>
-                  <button disabled={latex.busy()} onClick={() => void createPdf()}>
-                    Update PDF
-                  </button>
-                </Show>
-              </div>
+              <Show when={!pdfActivity()}>
+                <div class="pdf-build-freshness" role="status">
+                  {latex.stale()
+                    ? 'Your latest changes are not in this PDF yet'
+                    : 'Up to date with your writing'}
+                  <Show when={latex.stale()}>
+                    <button disabled={latex.busy()} onClick={() => void createPdf()}>
+                      {pdfLabel()}
+                    </button>
+                  </Show>
+                </div>
+              </Show>
               <PdfViewer
                 latex={latex}
                 studio={studio}
@@ -1951,8 +2033,10 @@ export function Workspace() {
             classList={{ 'save-error': !!projects.error() }}
             title={projects.error() || 'Saved in your project folder'}
             onClick={() => {
-              if (projects.error()) void projects.flush();
-              else setDialog('settings');
+              if (projects.error()) {
+                if (projects.recovery()) projects.recovery()?.run();
+                else focusMode('source');
+              } else setDialog('settings');
             }}
           >
             <Icon
@@ -1960,7 +2044,7 @@ export function Workspace() {
               size={14}
             />
             {projects.error()
-              ? 'Save failed · retry'
+              ? (projects.recovery()?.label ?? 'Review issue')
               : projects.file()?.conflict
                 ? 'Conflict · review'
                 : projects.saved()
@@ -2250,7 +2334,7 @@ export function Workspace() {
         </div>
         <Show when={projects.error()}>
           <p class="inline-error" role="alert">
-            {projects.error()}
+            {projects.error()} <RecoveryAction />
           </p>
         </Show>
         <Show when={projects.project()}>

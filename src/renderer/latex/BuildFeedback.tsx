@@ -28,9 +28,9 @@ export function BuildFeedback(props: {
             }[props.issue.action]
           }
         </button>
-        <Show when={props.onAskAgent}>
+        <Show when={props.issue.action === 'source' && props.onAskAgent}>
           <button class="secondary-button" disabled={props.busy} onClick={props.onAskAgent}>
-            Fix with agent
+            Draft a fix request
           </button>
         </Show>
         <Show when={props.onDetails}>

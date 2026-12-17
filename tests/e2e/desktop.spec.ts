@@ -792,6 +792,10 @@ test('unsent local edits and external overlaps remain reviewable', async () => {
   await writeFile(join(folder, 'main.tex'), 'External replacement');
   await expect(page.getByRole('region', { name: 'File conflict' })).toBeVisible();
   await expect(editor).toContainText('Human replacement');
+  await expect(page.locator('.conflict-comparison mark')).toHaveText([
+    'Human replacement',
+    'External replacement',
+  ]);
   expect(await readFile(join(folder, 'main.tex'), 'utf8')).toBe('External replacement');
   await page.reload();
   await resumeFromLibrary(page);

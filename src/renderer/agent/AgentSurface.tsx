@@ -326,8 +326,55 @@ function AgentToolActivity(props: { message: AgentMessage }) {
   );
 }
 
+function ToolGroup(props: { steps: AgentMessage[] }) {
+  const [expanded, setExpanded] = createSignal(false);
+  const failed = () =>
+    props.steps.filter(
+      (step) => /failed|error|declined/i.test(step.state) || (step.execution?.exitCode ?? 0) !== 0,
+    ).length;
+  return (
+    <div class="agent-message agent-message-tool">
+      <Show when={props.steps.length > 1} fallback={<AgentToolActivity message={props.steps[0]} />}>
+        <details
+          class="agent-tool-group"
+          onToggle={(event) => setExpanded(event.currentTarget.open)}
+        >
+          <summary>
+            {props.steps.length} steps
+            <Show when={failed()}> · {failed()} failed</Show>
+            <Show when={props.steps.some((step) => step.state === 'running')}> · Running</Show>
+          </summary>
+          <Show when={expanded()}>
+            <For each={props.steps}>{(step) => <AgentToolActivity message={step} />}</For>
+          </Show>
+        </details>
+      </Show>
+    </div>
+  );
+}
+
 export function AgentConversation(props: { agent: AgentWorkspace; onNewChat: () => void }) {
   const a = props.agent;
+  // Keep disclosure identity across streamed updates, even when messages are cloned.
+  const transcript = createMemo(() => {
+    const rows: (AgentMessage | string)[] = [];
+    const groups = new Map<string, AgentMessage[]>();
+    let steps: AgentMessage[] | undefined;
+    for (const message of a.state()?.messages ?? []) {
+      if (message.role !== 'tool') {
+        steps = undefined;
+        rows.push(message);
+        continue;
+      }
+      if (!steps) {
+        steps = [];
+        rows.push(message.id);
+        groups.set(message.id, steps);
+      }
+      steps.push(message);
+    }
+    return { rows, groups };
+  });
   const earlierAttachments = createMemo(() =>
     a
       .state()
@@ -445,18 +492,19 @@ export function AgentConversation(props: { agent: AgentWorkspace; onNewChat: () 
               </p>
             }
           >
-            <For each={a.state()?.messages}>
-              {(message) => (
-                <div
-                  class="agent-message"
-                  classList={{
-                    'agent-message-user': message.role === 'user',
-                    'agent-message-tool': message.role === 'tool',
-                    'agent-message-status': message.role === 'status',
-                    'agent-message-harness': message.role === 'assistant',
-                  }}
-                >
-                  <Show when={message.role !== 'tool'}>
+            <For each={transcript().rows}>
+              {(message) =>
+                typeof message === 'string' ? (
+                  <ToolGroup steps={transcript().groups.get(message)!} />
+                ) : (
+                  <div
+                    class="agent-message"
+                    classList={{
+                      'agent-message-user': message.role === 'user',
+                      'agent-message-status': message.role === 'status',
+                      'agent-message-harness': message.role === 'assistant',
+                    }}
+                  >
                     <small>
                       <Show
                         when={message.role === 'assistant'}
@@ -478,38 +526,33 @@ export function AgentConversation(props: { agent: AgentWorkspace; onNewChat: () 
                           : 'Request status'}
                       {message.state ? ' · ' + message.state : ''}
                     </small>
-                  </Show>
-                  <Show when={message.role === 'user'}>
-                    <For
-                      each={a
-                        .state()
-                        ?.turns.filter(
-                          (turn) =>
-                            turn.conversationId === a.state()?.sessionId &&
-                            turn.messageId === message.id,
-                        )}
-                    >
-                      {(turn) => <AgentTurnAttachments agent={a} turn={turn} />}
-                    </For>
-                  </Show>
-                  <Show
-                    when={message.role === 'tool'}
-                    fallback={<MessageBody text={message.text} />}
-                  >
-                    <AgentToolActivity message={message} />
-                  </Show>
-                  <Show when={message.role === 'assistant' || message.role === 'user'}>
-                    <IconButton
-                      icon={copiedMessage() === message.id ? 'check' : 'copy'}
-                      label={copiedMessage() === message.id ? 'Message copied' : 'Copy message'}
-                      onClick={() => void copyMessage(message.id, message.text)}
-                    />
-                    <span class="agent-copy-status" role="status" aria-live="polite">
-                      {copiedMessage() === message.id ? 'Copied' : ''}
-                    </span>
-                  </Show>
-                </div>
-              )}
+                    <Show when={message.role === 'user'}>
+                      <For
+                        each={a
+                          .state()
+                          ?.turns.filter(
+                            (turn) =>
+                              turn.conversationId === a.state()?.sessionId &&
+                              turn.messageId === message.id,
+                          )}
+                      >
+                        {(turn) => <AgentTurnAttachments agent={a} turn={turn} />}
+                      </For>
+                    </Show>
+                    <MessageBody text={message.text} />
+                    <Show when={message.role === 'assistant' || message.role === 'user'}>
+                      <IconButton
+                        icon={copiedMessage() === message.id ? 'check' : 'copy'}
+                        label={copiedMessage() === message.id ? 'Message copied' : 'Copy message'}
+                        onClick={() => void copyMessage(message.id, message.text)}
+                      />
+                      <span class="agent-copy-status" role="status" aria-live="polite">
+                        {copiedMessage() === message.id ? 'Copied' : ''}
+                      </span>
+                    </Show>
+                  </div>
+                )
+              }
             </For>
           </Show>
           <Show when={earlierAttachments()?.length}>
@@ -1114,6 +1157,9 @@ export function AgentComposer(props: {
           />
           <AgentChatMenus agent={a} onConnect={props.onConnect} />
           <IconButton label="Agent connections" icon="plug" onClick={props.onConnect} />
+          <Show when={a.fixDraft() && !running()}>
+            <span class="fix-draft-hint">Review and send</span>
+          </Show>
           <button
             class="send-button"
             disabled={

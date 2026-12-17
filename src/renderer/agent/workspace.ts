@@ -32,9 +32,11 @@ export function createAgentWorkspace(
     [error, setError] = createSignal(''),
     [busy, setBusy] = createSignal(false),
     [initializing, setInitializing] = createSignal(false),
+    [fixDraft, setFixDraft] = createSignal(false),
     [draft, setDraftValue] = createSignal(''),
     [modelKey, setModelKeyValue] = createSignal(''),
-    [open, setOpen] = createSignal(false),
+    [open, setExpanded] = createSignal(false),
+    [hidden, setHidden] = createSignal(false),
     [attachments, setAttachments] = createSignal<string[]>([]),
     [imagePreview, setImagePreview] = createSignal<{
       path: string;
@@ -43,6 +45,10 @@ export function createAgentWorkspace(
     } | null>(null),
     [selection, setSelection] = createSignal<{ path: string; text: string } | null>(null),
     [submitting, setSubmitting] = createSignal(false);
+  function setOpen(value: boolean) {
+    if (value) setHidden(false);
+    setExpanded(value);
+  }
   let generation = 0,
     disposed = false,
     polling = false,
@@ -97,6 +103,7 @@ export function createAgentWorkspace(
     if (pending) persistDraft(pending.key, pending.text);
   }
   function setDraft(text: string) {
+    if (!text.trim()) setFixDraft(false);
     setDraftValue(text);
     clearTimeout(draftTimer);
     draftTimer = undefined;
@@ -231,6 +238,7 @@ export function createAgentWorkspace(
       imageThumbnailRequests.clear();
       ++imageSequence;
       setSelection(null);
+      setFixDraft(false);
       setOpen(false);
       setBusy(false);
       setSubmitting(false);
@@ -752,12 +760,16 @@ export function createAgentWorkspace(
     busy,
     initializing,
     draft,
+    fixDraft,
+    setFixDraft,
     setDraft,
     model,
     modelKey,
     setModelKey,
     open,
     setOpen,
+    hidden,
+    setHidden,
     attachments,
     imagePreview,
     closeImage,

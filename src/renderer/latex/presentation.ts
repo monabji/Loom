@@ -6,6 +6,11 @@ export type PdfIssue = {
   action: 'main' | 'folder' | 'setup' | 'source' | 'retry';
   location?: SourceLocation;
 };
+export function pdfProgress(state: BuildState | null, agentWorking: boolean) {
+  if (agentWorking) return 'Assistant working…';
+  if (state?.queued || state?.current?.status === 'running') return 'Creating PDF…';
+  return null;
+}
 export function pdfStatus(state: BuildState | null, stale: boolean) {
   switch (state?.current?.status) {
     case 'running':
