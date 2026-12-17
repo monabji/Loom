@@ -1108,7 +1108,11 @@ export function AgentComposer(props: {
           aria-label="Ask about your paper"
           title="Paste an image to add it to this paper and attach it"
           placeholder={
-            a.projects.project() ? 'Ask anything' : 'Open a paper to work with an agent…'
+            running()
+              ? 'Send a follow-up…'
+              : a.projects.project()
+                ? 'Ask anything'
+                : 'Open a paper to work with an agent…'
           }
           rows={2}
           style={{ resize: 'none' }}
@@ -1160,47 +1164,40 @@ export function AgentComposer(props: {
           <Show when={a.fixDraft() && !running()}>
             <span class="fix-draft-hint">Review and send</span>
           </Show>
+          <Show when={running() && ready()}>
+            <button
+              class="icon-button"
+              aria-label="Stop agent request"
+              title="Stop agent request"
+              disabled={a.busy() && !a.submitting()}
+              onClick={() => void a.cancel()}
+            >
+              <span class="agent-stop-square" />
+            </button>
+          </Show>
           <button
             class="send-button"
             disabled={
-              a.state()?.connection === 'interrupted' ||
+              !ready() ||
+              a.busy() ||
+              !a.draft().trim() ||
+              a.state()?.sessionUnavailable ||
               (running()
-                ? a.busy() && !a.submitting()
-                : !ready() ||
-                  a.state()?.sessionUnavailable ||
-                  !a.model() ||
-                  (a.attachments().some((path) => imageMime(path)) && !a.model()?.images) ||
-                  !a.draft().trim() ||
-                  a.busy())
+                ? !a.state()?.turns.some((t) => t.status === 'running')
+                : !a.model() ||
+                  (a.attachments().some((path) => imageMime(path)) && !a.model()?.images))
             }
             aria-label={
-              a.state()?.connection === 'interrupted'
-                ? 'Agent interrupted'
-                : running()
-                  ? 'Stop agent request'
-                  : 'Send to agent'
+              a.state()?.connection === 'interrupted' ? 'Agent interrupted' : 'Send to agent'
             }
             title={
               a.state()?.connection === 'interrupted'
                 ? 'Reconnect the agent before continuing'
-                : running()
-                  ? 'Stop agent request'
-                  : 'Send · Ctrl Enter'
+                : 'Send · Ctrl Enter'
             }
-            onClick={() => {
-              if (a.state()?.connection === 'interrupted') return;
-              if (running()) void a.cancel();
-              else void a.send();
-            }}
+            onClick={() => void a.send()}
           >
-            <Show
-              when={a.state()?.connection !== 'interrupted' && running()}
-              fallback={
-                <Icon name={a.state()?.connection === 'interrupted' ? 'plug' : 'arrow'} size={22} />
-              }
-            >
-              <span class="agent-stop-square" />
-            </Show>
+            <Icon name={a.state()?.connection === 'interrupted' ? 'plug' : 'arrow'} size={22} />
           </button>
         </div>
       </div>

@@ -67,6 +67,7 @@ export interface HarnessAdapter {
     files: string[],
     settings?: AgentSettings,
   ): Promise<void>;
+  steer(sessionId: string, text: string): Promise<void>;
   interrupt(sessionId: string): Promise<void>;
   messages(sessionId: string): Promise<AgentMessage[]>;
   close(): Promise<void>;

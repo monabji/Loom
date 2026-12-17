@@ -237,6 +237,15 @@ export const agentCommandSchema = z.discriminatedUnion('type', [
       revision: z.string().max(100).optional(),
     })
     .strict(),
+  z
+    .object({
+      type: z.literal('steer'),
+      projectId: id,
+      sessionId: id,
+      turnId: id,
+      prompt: z.string().trim().min(1).max(50000),
+    })
+    .strict(),
   z.object({ type: z.literal('cancel'), projectId: id }).strict(),
   z
     .object({

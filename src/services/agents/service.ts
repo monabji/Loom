@@ -823,6 +823,21 @@ export class AgentService {
           }
           throw error;
         }
+      } else if (command.type === 'steer') {
+        const turn = this.changes.running()?.view;
+        const nativeId = this.nativeId();
+        if (
+          !s.running ||
+          !nativeId ||
+          s.sessionId !== command.sessionId ||
+          turn?.id !== command.turnId ||
+          turn.sessionId !== nativeSessionKey(s.harness, nativeId) ||
+          !(await adapter.active(nativeId))
+        ) {
+          throw new Error('This request is no longer active. Your draft is still here.');
+        }
+        await adapter.steer(nativeId, command.prompt);
+        await this.refresh();
       } else if (command.type === 'cancel') {
         if (s.sessionId && s.running) {
           await adapter.interrupt(this.nativeId()!);

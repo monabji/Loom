@@ -334,6 +334,7 @@ export function createAgentWorkspace(
     return false;
   }
   async function send() {
+    if (state()?.running) return sendFollowUp();
     const projectId = projects.project()?.id,
       prompt = draft().trim(),
       chosen = model();
@@ -409,6 +410,26 @@ export function createAgentWorkspace(
         void refresh();
       }
     }
+  }
+  async function sendFollowUp() {
+    const current = state(),
+      prompt = draft().trim();
+    const turn = current?.turns.find((t) => t.status === 'running');
+    if (!current?.running || !current.sessionId || !turn || busy() || !prompt) return;
+    if (attachments().length || selection()) {
+      setError(
+        'Send text only while the agent works. You can attach files or selections afterward.',
+      );
+      return;
+    }
+    const sent = await act({
+      type: 'steer',
+      projectId: current.projectId,
+      sessionId: current.sessionId,
+      turnId: turn.id,
+      prompt,
+    });
+    if (sent && draft().trim() === prompt) setDraft('');
   }
   async function cancel() {
     if (submitting()) {

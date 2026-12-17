@@ -563,6 +563,23 @@ export class CodexAdapter implements HarnessAdapter {
       throw error;
     }
   }
+  async steer(sessionId: string, text: string) {
+    const session = this.sessions.get(sessionId);
+    if (!session?.running || !session.turnId)
+      throw new Error('The request has ended. Send your draft as a new message.');
+    const expectedTurnId = session.turnId;
+    await this.rpc('turn/steer', {
+      threadId: sessionId,
+      expectedTurnId,
+      input: [{ type: 'text', text, text_elements: [] }],
+    });
+    session.messages.push({
+      id: expectedTurnId + ':steer:' + crypto.randomUUID(),
+      role: 'user',
+      text,
+      state: '',
+    });
+  }
   async interrupt(sessionId: string) {
     const s = this.sessions.get(sessionId);
     if (s?.turnId) await this.rpc('turn/interrupt', { threadId: sessionId, turnId: s.turnId });
