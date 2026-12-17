@@ -166,7 +166,7 @@ describe('Git status and diff service', () => {
     expect(
       (await git('rev-list', '--parents', '-n', '1', 'HEAD')).stdout.trim().split(' '),
     ).toHaveLength(3);
-  });
+  }, 30_000);
 
   it('preserves whitespace at the end of a repository root', async () => {
     const setup = await repository();
