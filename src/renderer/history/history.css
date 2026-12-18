@@ -205,3 +205,53 @@
 .history-file span {
   max-width: min(220px, 100%);
 }
+
+.history-timeline > strong,
+.history-caption,
+.history-filter {
+  font-size: 12px;
+  font-weight: 500;
+}
+.history-timeline > strong {
+  margin: 4px 0 8px;
+}
+.history-filter {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.history-filter input {
+  width: 100%;
+}
+.history-list {
+  overflow: auto;
+  min-height: 90px;
+}
+.history-item.selected {
+  box-shadow: inset 3px 0 var(--focus);
+  background: color-mix(in srgb, var(--focus) 9%, transparent);
+}
+.history-item-meta {
+  font-size: 11px;
+}
+.history-kind {
+  font-size: 9px;
+  border-radius: 4px;
+  background: var(--surface-hover);
+  padding: 3px 5px;
+}
+.history-file {
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: 6px;
+}
+.history-file.selected {
+  background: color-mix(in srgb, var(--focus) 12%, transparent);
+}
+.history-files {
+  flex-shrink: 0;
+}
+.history-caption {
+  color: var(--text-muted);
+}

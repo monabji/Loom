@@ -42,6 +42,14 @@ export function HistoryDialog(props: {
   report: (message: string) => void;
 }) {
   const [checkpoints, setCheckpoints] = createSignal<HistoryCheckpoint[]>([]);
+  const [query, setQuery] = createSignal('');
+  const matches = () =>
+    checkpoints().filter((item) =>
+      [item.label, kindLabel(item.kind), dateLabel(item.createdAt)]
+        .join(' ')
+        .toLowerCase()
+        .includes(query().trim().toLowerCase()),
+    );
   const [selected, setSelected] = createSignal<HistoryCheckpoint | null>(null);
   const [files, setFiles] = createSignal<HistoryFile[]>([]);
   const [selectedPath, setSelectedPath] = createSignal('');
@@ -140,6 +148,7 @@ export function HistoryDialog(props: {
       props.report('No changes since the latest checkpoint.');
       return;
     }
+    setQuery('');
     await loadList(value.checkpoint.id);
     props.report('Checkpoint created.');
   };
@@ -180,6 +189,7 @@ export function HistoryDialog(props: {
           setDiff(null);
           setConfirming(false);
           setError('');
+          setQuery('');
           setLabel('');
           return;
         }
@@ -199,6 +209,7 @@ export function HistoryDialog(props: {
     >
       <div class="history-layout">
         <section class="history-timeline" aria-label="Checkpoints">
+          <strong>Save a checkpoint</strong>
           <div class="history-create">
             <input
               class="history-name"
@@ -223,11 +234,22 @@ export function HistoryDialog(props: {
               </EmptyState>
             }
           >
+            <label class="history-filter">
+              Timeline · {matches().length}
+              <input
+                class="history-name"
+                type="search"
+                placeholder="Search name, type or date"
+                value={query()}
+                onInput={(e) => setQuery(e.currentTarget.value)}
+              />
+            </label>
             <ol class="history-list">
-              <For each={checkpoints()}>
+              <For each={matches()} fallback={<li class="muted">No matching checkpoints.</li>}>
                 {(checkpoint) => (
                   <li>
                     <button
+                      disabled={busy()}
                       class="history-item"
                       classList={{ selected: selected()?.id === checkpoint.id }}
                       aria-current={selected()?.id === checkpoint.id ? 'true' : undefined}
@@ -290,10 +312,14 @@ export function HistoryDialog(props: {
                     the project. Loom creates a checkpoint before restoring, so you can undo it.
                   </p>
                 </Show>
+                <strong class="history-caption">
+                  Choose a file to compare with your current version
+                </strong>
                 <div class="history-files" role="list" aria-label="Checkpoint files">
                   <For each={files()}>
                     {(file) => (
                       <button
+                        disabled={busy()}
                         class="history-file"
                         classList={{ selected: selectedPath() === file.path }}
                         onClick={() => void loadDiff(file.path)}
