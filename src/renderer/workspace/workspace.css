@@ -3755,3 +3755,59 @@ dialog.modal-wide {
   color: var(--text-muted);
   margin-left: auto;
 }
+
+.palette-hint kbd {
+  display: inline-block;
+  margin: 0;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface-raised);
+  color: var(--text-primary);
+}
+.modal-body:has(.scientific-tools) > section {
+  padding: 12px 0 18px;
+  border-bottom: 1px solid var(--border);
+}
+.modal-body:has(.scientific-tools) h3,
+.modal-body:has(.settings-section) h3 {
+  font-size: 14px;
+  margin: 0 0 8px;
+}
+.modal-body:has(.scientific-tools) p {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+.scientific-tools .button-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
+  gap: 8px;
+}
+.scientific-tools .secondary-button {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  justify-content: start;
+  gap: 6px;
+  padding: 12px;
+  white-space: normal;
+  text-align: left;
+  height: auto;
+}
+.scientific-tools .secondary-button:hover {
+  border-color: var(--focus);
+}
+.scientific-tools small {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-muted);
+  line-height: 1.45;
+}
+.modal-body:has(.scientific-tools) .settings-section .button-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+.settings-section input {
+  accent-color: var(--focus);
+}

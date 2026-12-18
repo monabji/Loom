@@ -270,3 +270,24 @@ dialog:has(.appearance-settings) {
     border: 1px solid CanvasText;
   }
 }
+
+.source-sample {
+  padding: 14px 18px;
+  background: var(--surface-editor);
+  font: 13px var(--font-source);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  border-left: 3px solid var(--focus);
+}
+.source-sample strong {
+  color: var(--focus);
+}
+.appearance-row input[type='color'] {
+  width: 40px;
+  height: 30px;
+  cursor: pointer;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-editor);
+}

@@ -940,6 +940,16 @@ export function Workspace() {
         },
       },
       {
+        id: 'scientific-tools',
+        label: 'Scientific tools',
+        group: 'Workspace',
+        icon: 'tools',
+        disabled: !projects.project(),
+        run: () => {
+          setDialog('tools');
+        },
+      },
+      {
         id: 'settings',
         label: 'Workspace settings',
         group: 'Settings',
@@ -1669,25 +1679,11 @@ export function Workspace() {
                 disabled={!projects.project() || example()}
                 onClick={() => setGitOpen(true)}
               />
-              <ActionMenu
-                label="More workspace actions"
-                actions={[
-                  { label: 'Scientific tools', icon: 'science', run: () => setDialog('tools') },
-                  {
-                    label: 'Manuscript studio',
-                    icon: 'science',
-                    run: () => {
-                      studio.setOpen(true);
-                      studio.setTab('overview');
-                    },
-                  },
-                  { label: 'Projects', icon: 'folder', run: () => void showLibrary() },
-                  {
-                    label: 'Workspace settings',
-                    icon: 'settings',
-                    run: () => setDialog('settings'),
-                  },
-                ]}
+              <IconButton
+                label="Scientific tools"
+                icon="tools"
+                disabled={!projects.project()}
+                onClick={() => setDialog('tools')}
               />
             </div>
             <Show when={projects.error()}>
@@ -1830,6 +1826,7 @@ export function Workspace() {
                         <p role="status">Loading source and recovery state…</p>
                       </Show>
                       <SourceEditor
+                        preferences={appearance.value()}
                         workspace={projects}
                         latex={latex}
                         manuscript={studio}
@@ -2120,6 +2117,17 @@ export function Workspace() {
         </Show>
       </div>
       <footer class="workspace-statusbar">
+        <button
+          class="status-button palette-hint"
+          aria-label="Open command palette"
+          onClick={() => {
+            setPaletteMode('all');
+            setPaletteOpen(true);
+          }}
+        >
+          <Icon name="search" size={13} /> Commands{' '}
+          <kbd>{navigator.platform.includes('Mac') ? '⌘ K' : 'Ctrl + K'}</kbd>
+        </button>
         <span class="workspace-origin">
           {example()
             ? 'Synthetic example · no files on disk'
@@ -2467,29 +2475,9 @@ export function Workspace() {
             </div>
             <span>{projects.project()?.files.filter((file) => !file.deleted).length} files</span>
           </div>
-          <details class="editor-preferences">
-            <summary>Editor preferences</summary>
-            <label class="range-row">
-              Font size{' '}
-              <input
-                aria-label="Editor font size"
-                type="range"
-                min="11"
-                max="24"
-                value={projects.font()}
-                onInput={(event) => projects.setFont(Number(event.currentTarget.value))}
-              />
-              <output>{projects.font()}px</output>
-            </label>
-            <label class="check-row">
-              <input
-                type="checkbox"
-                checked={projects.wrap()}
-                onChange={(event) => projects.setWrap(event.currentTarget.checked)}
-              />
-              Wrap source lines
-            </label>
-          </details>
+          <button class="secondary-button" onClick={() => setDialog('settings')}>
+            Editor preferences
+          </button>
         </Show>
       </Modal>
       <Modal
@@ -2541,7 +2529,7 @@ export function Workspace() {
       <Modal
         title={
           dialog() === 'tools'
-            ? 'Workspace tools'
+            ? 'Scientific tools'
             : dialog() === 'settings'
               ? 'Workspace settings'
               : dialog() === 'updates'
@@ -2678,7 +2666,7 @@ export function Workspace() {
         </Show>
         <Show when={dialog() === 'tools' && projects.project()}>
           <section class="dialog-section">
-            <h3>Research</h3>
+            <h3>Find citations</h3>
             <p>Search project references, arXiv and your local Zotero library.</p>
             <button
               class="secondary-button"
@@ -2693,10 +2681,10 @@ export function Workspace() {
         </Show>
         <Show when={dialog() === 'tools' && projects.project()}>
           <section class="dialog-section scientific-tools">
-            <h3>Scientific content</h3>
+            <h3>Draft with the assistant</h3>
             <p>
-              Prepare a request for the agent. Review and edit it before sending; selected source
-              text is attached when available unless a passage is already attached.
+              Choose a task to start an editable request. Loom includes selected text if no passage
+              is attached. Review the draft before sending.
             </p>
             <div class="button-row">
               <button
@@ -2710,7 +2698,8 @@ export function Workspace() {
                   )
                 }
               >
-                Convert image
+                <strong>Convert image</strong>
+                <small>Turn an image into LaTeX or TikZ</small>
               </button>
               <button
                 class="secondary-button"
@@ -2721,7 +2710,8 @@ export function Workspace() {
                   )
                 }
               >
-                Revise notation
+                <strong>Revise notation</strong>
+                <small>Update symbols and equations</small>
               </button>
               <button
                 class="secondary-button"
@@ -2732,14 +2722,15 @@ export function Workspace() {
                   )
                 }
               >
-                Table or figure
+                <strong>Table or figure</strong>
+                <small>Draft a caption, label and source</small>
               </button>
             </div>
           </section>
         </Show>
         <Show when={dialog() === 'tools' && projects.project()}>
           <div class="settings-section">
-            <h3>LaTeX</h3>
+            <h3>Source and PDF</h3>
             <div class="button-row">
               <button class="secondary-button" onClick={() => setDialog('build')}>
                 PDF settings
@@ -2786,20 +2777,66 @@ export function Workspace() {
           </div>
         </Show>
         <Show when={dialog() === 'settings'}>
-          <section class="dialog-section">
-            <h3>Loom</h3>
-            <p class="muted">Version {updates.state()?.currentVersion ?? APP_VERSION}</p>
-            <div class="button-row">
-              <button class="secondary-button" onClick={() => setDialog('updates')}>
-                Updates
+          <section class="settings-section">
+            <h3>Source editor</h3>
+            <Show
+              when={projects.project()}
+              fallback={
+                <p class="muted">
+                  Open a project to set its font size, line wrapping and PDF build options.
+                </p>
+              }
+            >
+              <label class="range-row">
+                Font size{' '}
+                <input
+                  aria-label="Editor font size"
+                  type="range"
+                  min="11"
+                  max="24"
+                  value={projects.font()}
+                  onInput={(event) => projects.setFont(Number(event.currentTarget.value))}
+                />
+                <output>{projects.font()}px</output>
+              </label>
+              <label class="check-row">
+                <input
+                  type="checkbox"
+                  checked={projects.wrap()}
+                  onChange={(event) => projects.setWrap(event.currentTarget.checked)}
+                />
+                Wrap source lines
+              </label>
+
+              <button class="secondary-button" onClick={() => setDialog('build')}>
+                PDF build settings
               </button>
-              <button class="secondary-button" onClick={() => setDialog('about')}>
-                About Loom
-              </button>
-            </div>
+            </Show>
+            <For each={['numbers', 'highlight'] as const}>
+              {(key) => (
+                <label class="check-row">
+                  <input
+                    type="checkbox"
+                    checked={appearance.value()[key]}
+                    onChange={(e) => appearance.update({ [key]: e.currentTarget.checked })}
+                  />
+                  {key === 'numbers' ? 'Show line numbers' : 'Highlight the current line'}
+                </label>
+              )}
+            </For>
+            <button
+              class="text-button"
+              onClick={() => {
+                setDialog(null);
+                setAppearanceOpen(true);
+              }}
+            >
+              Appearance and typography
+            </button>
+            <Show when={appearance.error()}>
+              <p role="alert">{appearance.error()}</p>
+            </Show>
           </section>
-        </Show>
-        <Show when={dialog() === 'tools' || dialog() === 'settings'}>
           <section class="dialog-section">
             <h3>Agent</h3>
             <p>Use OpenCode or Codex with this paper.</p>
@@ -2915,29 +2952,6 @@ export function Workspace() {
             </p>
           </div>
           <div class="settings-section">
-            <h3>Explore the workspace</h3>
-            <div class="button-row">
-              <button
-                class="secondary-button"
-                onClick={() => {
-                  showExample();
-                  setDialog(null);
-                }}
-              >
-                Load read-only example
-              </button>
-              <button
-                class="secondary-button"
-                onClick={() => {
-                  setExample(false);
-                  setQuery('');
-                  setDialog(null);
-                  setNotice('Example cleared. No files were changed.');
-                }}
-              >
-                Clear example
-              </button>
-            </div>
             <button
               class="text-button"
               onClick={() => {
@@ -2949,18 +2963,22 @@ export function Workspace() {
             </button>
           </div>
           <div class="settings-section">
-            <h3>Keyboard</h3>
-            <p class="help-text">
-              F6 / Shift F6: move between panels.
-              <br />
-              Ctrl Alt B: toggle sidebar. Tab: move between controls.
-              <br />
-              Escape: close dialogs. Use ⌘ in place of Ctrl on macOS.
-            </p>
+            <button class="secondary-button" onClick={() => setDialog('shortcuts')}>
+              Keyboard shortcuts
+            </button>
           </div>
-          <button class="secondary-button" onClick={() => setDialog('service')}>
-            Inspect desktop service
-          </button>
+          <section class="dialog-section">
+            <h3>Loom</h3>
+            <p class="muted">Version {updates.state()?.currentVersion ?? APP_VERSION}</p>
+            <div class="button-row">
+              <button class="secondary-button" onClick={() => setDialog('updates')}>
+                Updates
+              </button>
+              <button class="secondary-button" onClick={() => setDialog('about')}>
+                About Loom
+              </button>
+            </div>
+          </section>
         </Show>
         <Show when={dialog() === 'service'}>
           <p>Main → restricted preload → utility process</p>

@@ -4,6 +4,14 @@ export const appearanceSchema = z
     version: z.literal(1),
     scheme: z.enum(['system', 'light', 'dark']),
     theme: z.enum(['loom', 'ocean', 'grove', 'ember', 'iris', 'rose']),
+    numbers: z.boolean().default(true),
+    highlight: z.boolean().default(true),
+    leading: z.number().int().min(12).max(22).default(14),
+    accent: z
+      .string()
+      .regex(/^#[0-9a-f]{6}$/i)
+      .nullable()
+      .default(null),
     contrast: z.number().int().min(90).max(120),
     opacity: z.number().int().min(80).max(100),
     diff: z.enum(['red-green', 'blue-amber']),
@@ -15,6 +23,10 @@ export const defaultAppearance: Appearance = {
   version: 1,
   scheme: 'dark',
   theme: 'loom',
+  numbers: true,
+  highlight: true,
+  leading: 14,
+  accent: null,
   contrast: 100,
   opacity: 100,
   diff: 'red-green',
@@ -96,7 +108,10 @@ export function applyAppearance(
   root.dataset.diff = value.diff;
   root.dataset.chatWidth = value.chatWidth;
   root.style.setProperty('--theme-base', dark ? theme.dark : theme.light);
-  root.style.setProperty('--theme-accent', dark ? theme.accent : theme.lightAccent);
+  root.style.setProperty(
+    '--theme-accent',
+    value.accent ?? (dark ? theme.accent : theme.lightAccent),
+  );
   root.style.setProperty('--appearance-opacity', `${value.opacity}%`);
   root.style.setProperty('--appearance-contrast', `${value.contrast - 90}%`);
 }

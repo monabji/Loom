@@ -33,7 +33,20 @@ export function createAppearance() {
       setError('Appearance changed for this window, but could not be saved for next time.');
     }
   };
-  return { value, update, error };
+  const [systemDark, setSystemDark] = createSignal(media.matches);
+  const sync = () => setSystemDark(media.matches);
+  media.addEventListener('change', sync);
+  onCleanup(() => media.removeEventListener('change', sync));
+  const accent = () => {
+    const theme = themes.find((t) => t.id === value().theme)!;
+    return (
+      value().accent ??
+      ((value().scheme === 'system' ? systemDark() : value().scheme === 'dark')
+        ? theme.accent
+        : theme.lightAccent)
+    );
+  };
+  return { value, update, error, accent };
 }
 export function AppearanceDialog(props: {
   open: boolean;
@@ -83,7 +96,7 @@ export function AppearanceDialog(props: {
                 <button
                   class="theme-option"
                   aria-pressed={a.value().theme === theme.id}
-                  onClick={() => a.update({ theme: theme.id })}
+                  onClick={() => a.update({ theme: theme.id, accent: null })}
                 >
                   <span
                     class="theme-swatches"
@@ -111,6 +124,47 @@ export function AppearanceDialog(props: {
         </section>
         <section aria-labelledby="interface-heading">
           <h3 id="interface-heading">Interface</h3>
+          <div
+            class="source-sample"
+            aria-hidden="true"
+            style={{ 'line-height': a.value().leading / 10 }}
+          >
+            <strong>\section</strong>
+            {'{Introduction}'}
+            <br />
+            We study the motion of a particle
+            <br />
+            in a uniform field.
+          </div>
+          <div class="appearance-row">
+            <span>
+              <strong>Accent color</strong>
+              <small>Links, focus rings and selections</small>
+            </span>
+            <input
+              aria-label="Accent color"
+              type="color"
+              value={a.accent()}
+              onInput={(e) => a.update({ accent: e.currentTarget.value })}
+            />
+            <button class="text-button" onClick={() => a.update({ accent: null })}>
+              Use theme color
+            </button>
+          </div>
+          <label class="appearance-row">
+            <span>
+              <strong>Editor line spacing</strong>
+              <small>Space between lines of source</small>
+            </span>
+            <output>{(a.value().leading / 10).toFixed(1)}×</output>
+            <input
+              type="range"
+              min="12"
+              max="22"
+              value={a.value().leading}
+              onInput={(e) => a.update({ leading: Number(e.currentTarget.value) })}
+            />
+          </label>
           <label class="appearance-row">
             <span>
               <strong>Contrast</strong>

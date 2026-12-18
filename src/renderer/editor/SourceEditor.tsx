@@ -55,6 +55,7 @@ export function latexStats(text: string): { words: number; characters: number } 
 }
 export function SourceEditor(props: {
   workspace: ProjectWorkspace;
+  preferences?: import('../appearance/preferences').Appearance;
   latex: LatexWorkspace;
   manuscript: ManuscriptWorkspace;
   onStats?: (stats: DocumentStats) => void;
@@ -82,6 +83,14 @@ export function SourceEditor(props: {
         .map((section) => ({ title: section.title, words: section.words })),
     });
   }
+  const presentation = new Compartment();
+  const presentationExtensions = () => [
+    props.preferences?.numbers === false ? [] : lineNumbers(),
+    props.preferences?.highlight === false ? [] : highlightActiveLine(),
+    EditorView.theme({
+      '.cm-scroller': { lineHeight: String((props.preferences?.leading ?? 14) / 10) },
+    }),
+  ];
   const wrap = new Compartment();
   const font = new Compartment();
   const projectSearch = new Compartment();
@@ -133,8 +142,7 @@ export function SourceEditor(props: {
                 }
               }
             }),
-            lineNumbers(),
-            highlightActiveLine(),
+            presentation.of([]),
             highlightSelectionMatches(),
             StreamLanguage.define(stex),
             syntaxHighlighting(sourceHighlight),
@@ -186,7 +194,9 @@ export function SourceEditor(props: {
                   color: 'var(--text-muted)',
                   border: 'none',
                 },
-                '.cm-activeLine': { background: '#ffffff08' },
+                '.cm-activeLine': {
+                  background: 'color-mix(in srgb, var(--focus) 9%, transparent)',
+                },
                 '&.cm-focused': { outline: 'none' },
                 '.cm-cursor': { borderLeftColor: 'var(--text-primary)' },
               },
@@ -240,6 +250,10 @@ export function SourceEditor(props: {
     const current = editor(),
       query = props.workspace.search.highlightQuery();
     current?.dispatch({ effects: projectSearch.reconfigure(projectSearchHighlights(query)) });
+  });
+  createEffect(() => {
+    const current = editor();
+    current?.dispatch({ effects: presentation.reconfigure(presentationExtensions()) });
   });
   // Font and wrapping changes are handled by the editor's compartments.
   createEffect(() => {
