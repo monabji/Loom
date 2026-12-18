@@ -6,10 +6,11 @@
 > "reproducible" or "independently verified" unless that evidence exists for
 > the exact version, tag and commit being discussed.
 
-Published Loom releases ship a Linux AppImage. Local builds can also produce a Windows installer; the release workflow uploads one after publishing, but no release has published one yet. The controls below make it possible to check what
+Loom 1.0.0 releases ship a Linux AppImage and a Windows installer. The controls below make it possible to check what
 was built, what it contains, that it arrived intact and who signed it. They do
-not replace an independent audit. The automated release workflow generates the
-AppImage, its SHA-256 file, `latest-linux.yml` and the SPDX SBOM. A detached
+not replace an independent audit. The automated release workflow builds the
+AppImage and Windows installer, creates checksums and Linux update metadata,
+and generates the SPDX SBOM. A detached
 Ed25519 signature and public key are generated when the optional
 `RELEASE_SIGNING_KEY` secret is configured. The workflow exposes that secret to the signing step on
 the build runner. Only trusted tags and build inputs should have access to it.
@@ -80,7 +81,7 @@ Run these steps in order from the repository root unless a step says otherwise.
 ```sh
 git clone https://github.com/monabji/Loom.git
 cd Loom
-VERSION=0.3.0 # Replace with the intended release version
+VERSION=1.0.0 # Replace with the intended release version
 git checkout "v$VERSION"
 test -z "$(git status --porcelain)"
 test "$VERSION" = "$(node -p "require('./package.json').version")"
@@ -367,7 +368,7 @@ Use a second machine and download the published assets:
 
 ```sh
 mkdir loom-verify && cd loom-verify
-VERSION=0.3.0 # Replace with the manual release under review
+VERSION=1.0.0 # Replace with the manual release under review
 gh release download "v$VERSION" --repo monabji/Loom
 sha256sum -c Loom-${VERSION}.AppImage.sha256
 sha256sum -c loom-sbom.spdx.json.sha256

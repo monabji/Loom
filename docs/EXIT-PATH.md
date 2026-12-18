@@ -4,7 +4,7 @@ Loom's exit story is deliberately boring: the paper is already a folder, and the
 adds review comments, checkpoints, build settings and a reproducibility manifest. You do not need
 Loom, an account or a database to keep writing.
 
-This page covers Loom 0.3.0. The archive format is versioned; future versions may add files, but
+This page covers Loom 1.0.0. The archive format is versioned; future versions may add files, but
 `paper/` is intended to remain an ordinary LaTeX project.
 
 ## Export a portable archive
@@ -45,7 +45,7 @@ The expanded archive is capped at 128 MiB. Loom adds the newest checkpoints firs
 history when the cap is reached; the current paper files are added before history. If the paper
 alone exceeds the cap, use the source ZIP or copy the folder.
 
-Loom 0.3.0 has no importer for the checkpoint metadata. The general **Import ZIP** action can
+Loom 1.0.0 has no importer for the checkpoint metadata. The general **Import ZIP** action can
 open `paper/` as a project, but it does not restore `.loom/checkpoints.json` history. Restore
 manually with the blob procedure below or copy the archive back into a folder.
 

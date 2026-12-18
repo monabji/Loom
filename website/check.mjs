@@ -44,7 +44,10 @@ try {
     assert.equal(await page.evaluate(() => document.activeElement.id), 'main');
     await page.keyboard.press('Tab');
     assert.match(await page.evaluate(() => document.activeElement.textContent), /View downloads/);
-    assert.match(await page.locator('.platform').innerText(), /Published release: Linux/);
+    assert.match(
+      await page.locator('.platform').innerText(),
+      /Published 1\.0\.0: Linux x64.*Windows x64 installer/,
+    );
     assert.match(await page.locator('#install').innerText(), /needs a separate TeX installation/);
     assert.equal(
       await page.locator('#install a[href*="docs/INSTALL.md"]').getAttribute('href'),

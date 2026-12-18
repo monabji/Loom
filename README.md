@@ -13,7 +13,7 @@ Loom is a desktop editor for writing LaTeX papers. Edit your text on the left an
 
 ## Try Loom
 
-The published 0.3.0 release is for **Linux x86_64**. Local builds from this source tree bundle a basic TeX toolchain in the AppImage and can produce an unsigned **Windows x64 installer preview**; the release workflow builds and uploads one, but no published release includes a Windows installer yet — check the assets for your version. See [installation and Windows signing](docs/INSTALL.md). Native Windows validation is pending.
+Loom 1.0.0 is available as a **Linux x86_64 AppImage** and an **unsigned Windows x64 installer**. Both include a basic TeX toolchain. The Windows installer has not yet been validated on native Windows. The older 0.3.0 release remains Linux-only and requires a separate TeX installation. See [installation and Windows signing](docs/INSTALL.md).
 
 For the older published AppImage or a development build, install LaTeX on your computer. You’ll need `latexmk` and a compiler such as `pdflatex`. Both are available in TeX Live. You don’t need a Loom account or an AI assistant.
 
@@ -21,7 +21,7 @@ For the older published AppImage or a development build, install LaTeX on your c
 2. Open a terminal in that folder. These commands check the download and start Loom. Set `version` to match the file you downloaded.
 
    ```sh
-   version=0.3.0
+   version=1.0.0
    sha256sum -c "Loom-$version.AppImage.sha256" &&
      chmod +x "Loom-$version.AppImage" &&
      "./Loom-$version.AppImage"

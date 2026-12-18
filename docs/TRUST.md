@@ -1,6 +1,6 @@
 # Trust and data flow
 
-Applies to Loom 0.3.0 (December 2026). The published release is Linux x86_64 only; Windows installer previews are unvalidated. This document states what Loom stores, what leaves the
+Applies to Loom 1.0.0 (December 2026). The release includes Linux x86_64 and Windows x64 builds; native Windows validation is pending. This document states what Loom stores, what leaves the
 machine, and what the guarantees do not cover. It is descriptive, not a certification. The audit
 plan is in [SECURITY-AUDIT.md](SECURITY-AUDIT.md); the per-destination table is in
 [DATA-FLOW.md](DATA-FLOW.md).
@@ -99,10 +99,10 @@ TLS protects content.
 - History blobs are addressed by SHA-256 and verified on read and before restore.
 - Each release publishes `Loom-<version>.AppImage.sha256`; the in-app updater verifies the
   SHA-512 value in `latest-linux.yml` before install.
-- The currently published release artifacts are not platform-code-signed. They publish SHA-256
+- The current 1.0.0 release artifacts are not platform-code-signed. They publish SHA-256
   checksums and, when a release key is configured, a detached Ed25519 signature and public key.
   The Windows workflow can Authenticode-sign an installer when signing secrets are configured;
-  the current Windows preview is unsigned. Checksums detect corruption and unsophisticated
+  the current Windows installer is unsigned. Checksums detect corruption and unsophisticated
   tampering, not authorship: a compromised GitHub release account could replace an artifact,
   checksum and signature together unless the public key is verified out of band. The optional
   Ed25519 signature covers the AppImage only, not Authenticode. See [INSTALL.md](INSTALL.md) for

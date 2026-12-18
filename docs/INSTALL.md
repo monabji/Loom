@@ -4,9 +4,9 @@ Loom runs locally. There is no Loom account, and installing Loom does not upload
 anywhere. This page covers the two desktop installs: the **Linux AppImage** and the
 **Windows installer**.
 
-Builds differ, so check the assets of the release you download. The published **0.3.0** release
-is a Linux x86_64 AppImage only and needs a separate TeX installation for PDF previews; no
-published release includes a Windows installer yet. Builds from this source tree include a basic
+Builds differ, so check the assets of the release you download. Loom **1.0.0** includes a Linux
+x86_64 AppImage and an unsigned Windows x64 installer. The older **0.3.0** release is a Linux
+AppImage only and needs a separate TeX installation for PDF previews. Builds from this source tree include a basic
 TeX toolchain (TinyTeX: `latexmk`, pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, `kpsewhich` and
 SyncTeX — the packager fails the build if any of them is missing — plus the TexLab language
 server) in the AppImage and in a locally built Windows installer, so an ordinary paper can build
@@ -21,7 +21,7 @@ Download `Loom-<version>.AppImage` and its matching `Loom-<version>.AppImage.sha
 same release into one folder, then verify and run:
 
 ```sh
-version=0.3.0
+version=1.0.0
 sha256sum -c "Loom-$version.AppImage.sha256" &&
   chmod +x "Loom-$version.AppImage" &&
   "./Loom-$version.AppImage"
@@ -30,12 +30,10 @@ sha256sum -c "Loom-$version.AppImage.sha256" &&
 Stop if the checksum check fails, and re-download. Keep a verified copy of the previous
 AppImage if you want to roll back, because in-app updates replace the file you launched.
 
-## Windows x64 (installer preview)
+## Windows x64 installer
 
 Download `Loom-Setup-<version>-x64.exe` and its matching
-`Loom-Setup-<version>-x64.exe.sha256` from a release that publishes it. No published release includes a Windows installer yet — 0.3.0
-is Linux-only — so until a release lists one, build it locally with
-`npm run package:windows`. The installer is per-user: it
+`Loom-Setup-<version>-x64.exe.sha256` from the same release. The 1.0.0 installer is per-user: it
 does not ask for administrator rights and does not change system TeX. Native Windows validation
 of this build is still pending; treat it as a preview and keep a backup of your papers.
 
@@ -53,7 +51,7 @@ cannot prove who published it.
 
 ### Windows reputation and antivirus warnings
 
-Preview installers are **not code-signed**, because Loom does not yet have a Windows signing
+The 1.0.0 installer is **not code-signed**, because Loom does not yet have a Windows signing
 certificate. SmartScreen may show an unknown-publisher warning. That is different from Microsoft
 Defender or another antivirus reporting malware. A checksum only detects a changed or incomplete
 download; a checksum downloaded from the same release page does not prove who published the file.
@@ -66,7 +64,7 @@ Wait for the vendor's result or a signed replacement before installing. Do not d
 SmartScreen, or other protection to use Loom.
 
 For a SmartScreen unknown-publisher prompt, prefer a signed build with a verified Loom publisher.
-The current unsigned preview has no publisher identity to verify, and this guide does not
+The current unsigned installer has no publisher identity to verify, and this guide does not
 recommend bypassing that warning. If you are testing the preview, do so only in a disposable
 Windows environment after the project has provided an independently authenticated release
 signature or other trusted verification path; the published `.sha256` file alone is not that path.
@@ -81,7 +79,7 @@ otherwise), and fails rather than producing an unsigned installer. A signed inst
 identifies the publisher, but SmartScreen reputation can take time to establish and a signature
 does not guarantee that every antivirus will classify a file as safe. If a signed build is still
 detected, submit that exact signed file to the vendor for review. Until a certificate is configured,
-Windows builds remain unsigned previews.
+Until a certificate is configured, Windows builds remain unsigned.
 
 Windows builds do not install updates in-app yet: download the newer installer and run it over
 the old one, with the same checksum and SmartScreen steps. Keep the previous installer if you

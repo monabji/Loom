@@ -2,11 +2,11 @@
 
 All notable changes to Loom are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [1.0.0] - Unreleased
+## [1.0.0] - 2026-12-18
 
 ### Added
 
-- Bundled basic TeX toolchain (TinyTeX + TexLab) in new packaged AppImage and Windows installer builds. The published 0.3.0 release is unchanged and still needs a separate TeX installation. The Windows x64 installer is an unsigned preview: the release workflow now builds and uploads it, but no release has published it yet and native validation is pending.
+- Bundled a basic TeX toolchain (TinyTeX + TexLab) in the Linux AppImage and Windows x64 installer. The older 0.3.0 release remains Linux-only and needs a separate TeX installation. The Windows 1.0.0 installer is unsigned, and native Windows validation is still pending.
 
 ### Fixed
 

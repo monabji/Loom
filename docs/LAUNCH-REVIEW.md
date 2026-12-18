@@ -2,9 +2,9 @@
 
 18 December 2026 · Linux x86_64 · audit baseline based on `b1722ff`
 
-**Ready for code and design review. Hold publication.** Performance and workflow measurements below were taken against local 0.3.0 baseline builds and do not describe the newly versioned 1.0.0 candidate binaries. The published release remains 0.3.0. No tag, upload, update installation or site deployment was performed.
+**Release evidence for 1.0.0.** Performance and workflow measurements below were taken against local 0.3.0 baseline builds and do not describe the 1.0.0 binaries. Windows native validation remains pending. These measurements were completed before the 1.0.0 tag; this report does not describe the release workflow run.
 
-> Update: bundled TinyTeX/TexLab packaging and a Windows installer preview were added locally after this review. Windows remains unvalidated (see [INSTALL.md](INSTALL.md)); native validation is the next check planned by the maintainer.
+> Update: bundled TinyTeX/TexLab packaging and the Windows installer were added after the baseline measurements. Windows remains unvalidated (see [INSTALL.md](INSTALL.md)); native validation is planned by the maintainer.
 
 ## What changed
 
