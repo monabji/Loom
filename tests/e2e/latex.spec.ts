@@ -1,3 +1,6 @@
+import { unzipSync } from 'fflate';
+import { PDFDocument } from 'pdf-lib';
+import { findLatexExecutable, latexEnvironment } from '../../src/services/latex/tools';
 import { chromiumSandbox } from './helpers/sandbox';
 import { defaultBuildSettings, type BuildState } from '../../src/contracts/latex';
 import { resumeFromLibrary } from './helpers/project-library';
@@ -8,12 +11,33 @@ import { mkdtemp, cp, readFile, writeFile, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 let app: ElectronApplication, page: Page, directory: string, root: string;
-async function launch() {
+async function launch(timeCompiler = false) {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(
       (entry): entry is [string, string] => typeof entry[1] === 'string',
     ),
   );
+  // Measure the real compiler subprocess separately from snapshot preparation,
+  // tool discovery, process supervision and result handling. Skip version probes.
+  if (timeCompiler) {
+    const compiler = await findLatexExecutable('latexmk');
+    if (!compiler) throw new Error('PDF benchmark requires latexmk.');
+    env.LOOM_REAL_LATEXMK = compiler;
+    env.LOOM_COMPILER_LOG = join(directory, 'compiler-times');
+    env.LOOM_TEX_PATH = directory + ':' + latexEnvironment().PATH;
+    await writeFile(
+      join(directory, 'latexmk'),
+      `#!/bin/bash
+if [[ "$1" != -norc ]]; then exec "$LOOM_REAL_LATEXMK" "$@"; fi
+start=$EPOCHREALTIME
+"$LOOM_REAL_LATEXMK" "$@"
+status=$?
+printf '%s %s\\n' "$start" "$EPOCHREALTIME" >> "$LOOM_COMPILER_LOG"
+exit "$status"
+`,
+      { mode: 0o700 },
+    );
+  }
   delete env.ELECTRON_RUN_AS_NODE;
   delete env.ELECTRON_RENDERER_URL;
   app = await _electron.launch({
@@ -79,9 +103,13 @@ async function dimensions(width: number, height: number) {
     { width, height },
   );
 }
-test.beforeEach(async () => {
+test.beforeEach(async ({}, info) => {
   directory = await mkdtemp(join(tmpdir(), 'loom-latex-e2e-'));
-  await launch();
+  await launch(
+    process.platform === 'linux' &&
+      process.env.LOOM_BENCH_PDF === '1' &&
+      info.titlePath.includes('PDF workload'),
+  );
 });
 test.afterEach(async () => {
   if (app) {
@@ -358,10 +386,14 @@ test.describe('live Phase 3 Electron workflow', () => {
       return state.ok && state.value.kind === 'state' ? state.value.state.current?.id : null;
     });
     await page.keyboard.press('Escape');
+    await expect(settings).not.toBeVisible();
     await page.locator('.cm-content').press('Control+Shift+b');
-    await expect(
-      page.locator('.project-error').filter({ hasText: 'Choose the main document' }),
-    ).toBeVisible();
+    // Keyboard and toolbar now both open the chooser without starting the wrong build.
+    await expect(settings).toContainText('Choose the main document');
+    await expect(settings.getByLabel('Main document', { exact: true })).toHaveValue('');
+    await expect(settings.getByRole('button', { name: /^(Create|Update) PDF$/ })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(settings).not.toBeVisible();
     await page.locator('.compile-source').click();
     await expect(settings).toBeVisible();
     const after = await page.evaluate(async () => {
@@ -408,6 +440,72 @@ test.describe('live Phase 3 Electron workflow', () => {
     await expect(page.locator('.pdf-column .pdf-feedback')).toContainText(
       'loom-synthetic-package-that-does-not-exist',
     );
+  });
+  test('keyboard build, PDF zoom, persistent comments and Studio exports', async () => {
+    await dimensions(1440, 960);
+    await openExample();
+    await page.locator('.cm-content').press('Control+Shift+B');
+    await waitPdf();
+    const viewer = page.locator('.compiled-scroll');
+    const zoom = page.getByLabel('PDF zoom');
+    for (const expected of ['1.25', '1.5', '2', '3']) {
+      await viewer.press('=');
+      await expect(zoom).toHaveValue(expected);
+    }
+    await viewer.press('-');
+    await expect(zoom).toHaveValue('2');
+    await viewer.press('0');
+    await expect(zoom).toHaveValue('1');
+    await page.getByRole('button', { name: 'Comment', exact: true }).press('Enter');
+    await page.getByRole('button', { name: 'Add at page center' }).press('Enter');
+    const draft = page.getByRole('textbox', { name: 'New comment on page 1' });
+    await expect(draft).toBeFocused();
+    await draft.fill('Check the sample size.');
+    await page.getByRole('button', { name: 'Save comment', exact: true }).press('Enter');
+    const marker = page.getByRole('button', { name: 'note comment: Check the sample size.' });
+    await expect(marker).toBeAttached();
+    await page.reload();
+    await resumeFromLibrary(page);
+    await waitPdf();
+    await marker.press('Enter');
+    await expect(page.getByRole('button', { name: 'Resolve', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('button', { name: 'Reopen', exact: true })).toBeVisible();
+    await page.keyboard.press('Control+Shift+M');
+    const studio = page.getByRole('dialog', { name: 'Manuscript studio' });
+    await studio.getByRole('tab', { name: 'Review' }).click();
+    const pdf = join(directory, 'review.pdf'),
+      zip = join(directory, 'paper.zip');
+    await app.evaluate(({ dialog }, filePath) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+    }, pdf);
+    await studio.getByRole('button', { name: 'Export annotated PDF' }).click();
+    await expect
+      .poll(() =>
+        readFile(pdf).then(
+          () => true,
+          () => false,
+        ),
+      )
+      .toBe(true);
+    const exported = await PDFDocument.load(await readFile(pdf));
+    expect(exported.getPage(0).node.Annots()?.size()).toBeGreaterThan(0);
+    await studio.getByRole('tab', { name: 'Submission' }).click();
+    await app.evaluate(({ dialog }, filePath) => {
+      dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+    }, zip);
+    await studio.getByRole('button', { name: 'Export arXiv ZIP' }).click();
+    await expect
+      .poll(() =>
+        readFile(zip).then(
+          () => true,
+          () => false,
+        ),
+      )
+      .toBe(true);
+    const entries = unzipSync(await readFile(zip));
+    expect(Buffer.from(entries['main.tex'])).toEqual(await readFile(join(root, 'main.tex')));
+    expect(entries['main.aux']).toBeUndefined();
   });
   test('renders a real PDF with text, pages, zoom, snapshot mapping and native export', async () => {
     await dimensions(1600, 1000);
@@ -707,4 +805,113 @@ test('authorized local paper renders in the right PDF pane without source change
   });
   expect(await readFile(join(root, 'main.tex'))).toEqual(originalSource);
   expect(await readFile(join(root, 'loom.build.json'))).toEqual(originalSettings);
+});
+
+test.describe('PDF workload', () => {
+  test.skip(
+    process.env.LOOM_BENCH_PDF !== '1' || process.env.LOOM_TEST_TEX !== '1',
+    'Opt-in local TeX and PDF measurements',
+  );
+  for (const pages of [2, 200])
+    test(`renders and navigates ${pages} compiled pages`, async () => {
+      test.setTimeout(90000);
+      await dimensions(1440, 900);
+      root = join(directory, 'pages');
+      await cp(resolve('examples/phase-3/multi-file'), root, { recursive: true });
+      await writeFile(
+        join(root, 'loom.build.json'),
+        JSON.stringify({
+          version: 1,
+          root: 'main.tex',
+          settings: { ...defaultBuildSettings, autoBuild: false },
+        }),
+      );
+      await writeFile(
+        join(root, 'main.tex'),
+        [
+          '\\documentclass{article}',
+          '\\begin{document}',
+          ...Array.from({ length: pages }, (_, i) => 'Page marker ' + (i + 1) + '\\newpage'),
+          '\\end{document}',
+        ].join('\n'),
+      );
+      await app.evaluate(({ dialog }, folder) => {
+        dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
+      }, root);
+      await page.getByRole('button', { name: 'Open folder', exact: true }).click();
+      await expect(page.locator('.cm-content')).toBeVisible();
+      await page.evaluate(() => {
+        const metrics: Record<string, number> = {};
+        Object.assign(window, { pdfTimings: metrics });
+        const observer = new MutationObserver(() => {
+          if (document.querySelector('.build-status')?.textContent?.trim() === 'PDF ready')
+            metrics.ready ??= performance.now();
+          if (
+            document.querySelector('.pdf-load-status')?.textContent?.includes('Select text') &&
+            document.querySelector('.textLayer span')
+          ) {
+            metrics.rendered = performance.now();
+            observer.disconnect();
+          }
+        });
+        observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      });
+      await page.locator('.compile-source').click();
+      await waitPdf();
+      const result = await page.evaluate(async () => {
+        const project = await window.loom!.project({ type: 'current' });
+        if (!project.ok || !project.value) throw Error('Missing paper');
+        const state = await window.loom!.latex({ type: 'status', projectId: project.value.id });
+        if (!state.ok || state.value.kind !== 'state' || !state.value.state.successful)
+          throw Error('Missing build');
+        const build = state.value.state.successful;
+        const timing = (window as unknown as { pdfTimings: Record<string, number> }).pdfTimings;
+        return {
+          buildWallMs: Date.parse(build.finishedAt!) - Date.parse(build.startedAt),
+          readyToRenderedMs: timing.rendered - timing.ready,
+        };
+      });
+      const navigation = await page.evaluate(async (count) => {
+        const surface = document.querySelector<HTMLElement>('.compiled-scroll')!;
+        const samples: number[] = [];
+        for (let i = 0; i < 10; i++) {
+          const start = performance.now();
+          surface.dispatchEvent(
+            new KeyboardEvent('keydown', { key: i % 2 ? 'Home' : 'End', bubbles: true }),
+          );
+          while (
+            surface.getAttribute('aria-busy') !== 'false' ||
+            !document
+              .querySelector('.textLayer')
+              ?.textContent?.includes('Page marker ' + (i % 2 ? 1 : count))
+          ) {
+            if (performance.now() - start > 5000) throw Error('PDF navigation timed out');
+            await new Promise(requestAnimationFrame);
+          }
+          samples.push(performance.now() - start);
+        }
+        return samples.sort((a, b) => a - b);
+      }, pages);
+      expect(result.readyToRenderedMs).toBeGreaterThanOrEqual(0);
+      let latexmkMs: number | undefined;
+      if (process.platform === 'linux') {
+        const times = (await readFile(join(directory, 'compiler-times'), 'utf8'))
+          .trim()
+          .split(/\s+/)
+          .map(Number);
+        expect(times).toHaveLength(2);
+        latexmkMs = (times[1] - times[0]) * 1000;
+        expect(latexmkMs).toBeGreaterThan(0);
+        expect(latexmkMs).toBeLessThanOrEqual(result.buildWallMs);
+      }
+      console.log(
+        JSON.stringify({
+          pages,
+          ...result,
+          latexmkMs,
+          navMedianMs: (navigation[4] + navigation[5]) / 2,
+        }),
+      );
+      await expect(page.locator('.pdf-sheet canvas')).toHaveCount(1);
+    });
 });

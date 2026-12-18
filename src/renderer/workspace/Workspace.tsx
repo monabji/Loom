@@ -688,7 +688,7 @@ export function Workspace() {
         label: latex.running() ? 'Stop the current build' : pdfLabel(),
         group: 'PDF',
         icon: latex.running() ? 'stop' : 'build',
-        shortcut: latex.running() ? undefined : `${modKey} B`,
+        shortcut: latex.running() ? undefined : `${modKey} Shift B`,
         disabled: !hasProject,
         run: () => (latex.running() ? void latex.cancel() : void createPdf()),
       },
@@ -998,7 +998,7 @@ export function Workspace() {
       if (next) void projects.select(next.id);
     };
     const shortcuts = (e: KeyboardEvent) => {
-      if (e.isComposing) return;
+      if (e.isComposing || e.defaultPrevented || document.querySelector('dialog[open]')) return;
       const mod = e.ctrlKey || e.metaKey;
       const key = e.key.toLowerCase();
       const target = e.target instanceof HTMLElement ? e.target : null;
@@ -1035,6 +1035,11 @@ export function Workspace() {
           void showLibrary();
           return;
         }
+        if (mod && e.shiftKey && !e.altKey && key === 'b') {
+          e.preventDefault();
+          if (projects.project()) void createPdf();
+          return;
+        }
         if (mod && !e.altKey && !e.shiftKey && key === 'b') {
           e.preventDefault();
           update({ sidebarOpen: !layout().sidebarOpen });
@@ -1045,6 +1050,15 @@ export function Workspace() {
           setGitOpen(true);
           return;
         }
+        if (
+          mod &&
+          e.shiftKey &&
+          !e.altKey &&
+          (key === 'n' || key === 'm') &&
+          target?.closest('input, textarea, select, [contenteditable="true"]') &&
+          !target.closest('.cm-editor')
+        )
+          return;
         if (mod && e.shiftKey && !e.altKey && key === 'n') {
           e.preventDefault();
           newChat();
@@ -1618,8 +1632,8 @@ export function Workspace() {
             <Show when={sampleHint()}>
               <div class="sample-writing-hint" role="status">
                 <span>
-                  <strong>Try a small change</strong> Edit a sentence below, then choose Update PDF
-                  to see it on the page.
+                  <strong>Try a small change</strong> Edit a sentence and pause for the PDF to
+                  update, or press {modKey}+Shift+B. Double-click the PDF to find the source.
                 </span>
                 <button class="text-button" onClick={() => setSampleHint(false)}>
                   Got it
@@ -2491,6 +2505,12 @@ export function Workspace() {
                 <kbd>{modKey}</kbd> <kbd>B</kbd>
               </dt>
               <dd>Toggle sidebar</dd>
+            </div>
+            <div>
+              <dt>
+                <kbd>{modKey}</kbd> <kbd>Shift</kbd> <kbd>B</kbd>
+              </dt>
+              <dd>Create or update PDF</dd>
             </div>
             <div>
               <dt>

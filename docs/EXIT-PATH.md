@@ -4,7 +4,7 @@ Loom's exit story is deliberately boring: the paper is already a folder, and the
 adds review comments, checkpoints, build settings and a reproducibility manifest. You do not need
 Loom, an account or a database to keep writing.
 
-This page covers Loom 0.2.1. The archive format is versioned; future versions may add files, but
+This page covers Loom 0.3.0. The archive format is versioned; future versions may add files, but
 `paper/` is intended to remain an ordinary LaTeX project.
 
 ## Export a portable archive
@@ -45,7 +45,7 @@ The expanded archive is capped at 128 MiB. Loom adds the newest checkpoints firs
 history when the cap is reached; the current paper files are added before history. If the paper
 alone exceeds the cap, use the source ZIP or copy the folder.
 
-Loom 0.2.1 has no importer for the checkpoint metadata. The general **Import ZIP** action can
+Loom 0.3.0 has no importer for the checkpoint metadata. The general **Import ZIP** action can
 open `paper/` as a project, but it does not restore `.loom/checkpoints.json` history. Restore
 manually with the blob procedure below or copy the archive back into a folder.
 
@@ -122,9 +122,15 @@ for provenance or deleted without touching the manuscript.
 
 No Loom-specific project format, database or service is required to compile.
 
+## Preserve recovery data
+
+Find the application-data directory in **About → Open diagnostics folder** before quitting. After Loom exits, back up the whole directory, including any SQLite `-wal` and `-shm` files. Keep a separate copy of each paper. **Edits to built-in samples live under `sample-papers/` in application data.** Copy those folders outside it before removal.
+
+If startup fails repeatedly, keep the original backup intact. With Loom closed, move the profile aside, start with a fresh profile and open a copy of the saved source folder. This recovers files on disk. Unsaved edits, checkpoints and comments may still require the original profile. Do not overwrite a damaged database with a blank one.
+
 ## Remove Loom completely
 
-1. Export a portable archive or copy the project folder.
+1. Follow the backup steps above for every paper you want to keep.
 2. Quit Loom and confirm no process remains.
 3. Delete the AppImage.
 4. Delete the application-data directory. Open **About → Open diagnostics folder** to see the
@@ -137,7 +143,7 @@ No Loom-specific project format, database or service is required to compile.
 
 The application-data directory contains `metadata.sqlite`, `history/`, `agent-recovery/`,
 IndexedDB, the crash log, update preferences and `.updaterId`. Deleting it removes Loom's recovery
-history and conversations. It does not delete project folders.
+history, conversations and any project saved inside that directory. Projects elsewhere remain on disk.
 
 `loom.build.json` inside a project is a normal project file. Keep it if another editor or a
 co-author can use the settings; delete it if you want a clean LaTeX-only tree. Do not delete the

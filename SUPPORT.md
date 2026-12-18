@@ -14,7 +14,7 @@ Loom checks the local API, not a release number. An unknown version alone does n
 
 ## Bug reports
 
-Open a [bug report](https://github.com/monabji/Loom/issues/new?template=bug_report.yml) with a synthetic reproduction, your Linux distribution, the Loom version and the relevant TeX or agent version. Remove private manuscript content, credentials and personal logs.
+Open a [bug report](https://github.com/monabji/Loom/issues/new?template=bug_report.yml) with a synthetic reproduction, your operating system and version, the Loom version and the relevant TeX or agent version. For Windows installer or SmartScreen reports, add the Windows version, antivirus product and detection name, and the installer SHA-256. Remove private manuscript content, credentials and personal logs.
 
 ## Feature requests
 

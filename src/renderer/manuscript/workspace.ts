@@ -21,6 +21,7 @@ import type { LatexWorkspace } from '../latex/workspace';
 export type StudioTab =
   'overview' | 'quality' | 'templates' | 'submission' | 'review' | 'references' | 'privacy';
 export type FormatPreview = {
+  fileId: string;
   text: string;
   expected: string;
   tool: 'latexindent' | 'builtin';
@@ -175,7 +176,11 @@ export function createManuscriptWorkspace(
     }, 'quality');
     setIssues((old) => old.filter((entry) => entry.id !== issue.id));
     setLintTarget(null);
-    await projects.flush(file.id);
+    const saved = await projects.flush(file.id);
+    if (!saved?.ok) {
+      setError('Your edit is in the editor. Saving failed. Retry the save before closing.');
+      return;
+    }
     report(`Applied “${issue.suggestion}”. Undo is available.`);
   }
   async function formatCurrent(mode: 'auto' | 'builtin' = 'auto') {
@@ -191,6 +196,7 @@ export function createManuscriptWorkspace(
     );
     if (value?.kind === 'format') {
       setFormatPreview({
+        fileId: file.id,
         text: value.text,
         expected: text,
         tool: value.tool,
@@ -206,7 +212,7 @@ export function createManuscriptWorkspace(
     const live = projects.live(file.id);
     if (!live) return;
     const target = live.doc.getText('source');
-    if (target.toString() !== preview.expected) {
+    if (file.id !== preview.fileId || target.toString() !== preview.expected) {
       setError('The document changed after the preview. Format again.');
       return;
     }
@@ -215,7 +221,11 @@ export function createManuscriptWorkspace(
       target.insert(0, preview.text);
     }, 'format');
     setFormatPreview(null);
-    await projects.flush(file.id);
+    const saved = await projects.flush(file.id);
+    if (!saved?.ok) {
+      setError('Your edit is in the editor. Saving failed. Retry the save before closing.');
+      return;
+    }
     report(
       `Formatted with ${preview.tool === 'latexindent' ? 'latexindent' : 'Loom’s formatter'}. Undo is available.`,
     );
@@ -502,7 +512,7 @@ export function createManuscriptWorkspace(
     untrack(() => {
       if (tabValue === 'overview') void loadOverview();
       if (tabValue === 'templates') void loadTemplates();
-      if (tabValue === 'submission' && !submission()) void loadSubmission();
+      if (tabValue === 'submission') void loadSubmission();
       if (tabValue === 'review') void loadReview();
       if (tabValue === 'references' && !references()) void loadReferences();
       if (tabValue === 'privacy' && projectId()) void loadManifest();

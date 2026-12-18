@@ -163,13 +163,15 @@ export const normalizeArxiv = (id: string) =>
     .replace(/v\d+$/, '')
     .toLowerCase();
 export function identifiers(record: Reference) {
-  const entry = parseBibtex(record.bibtex).entries[0];
+  return recordIdentifiers(record, parseBibtex(record.bibtex).entries[0]?.fields);
+}
+function recordIdentifiers(record: Reference, fields?: Record<string, string>) {
   return [
     record.doi ? 'doi:' + normalizeDoi(record.doi) : '',
-    entry?.fields.eprint &&
-    /^(?:arxiv)$/i.test(entry.fields.archiveprefix ?? entry.fields.eprinttype ?? '') &&
-    /^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/\d{7})(?:v\d+)?$/i.test(entry.fields.eprint)
-      ? 'arxiv:' + normalizeArxiv(entry.fields.eprint)
+    fields?.eprint &&
+    /^(?:arxiv)$/i.test(fields.archiveprefix ?? fields.eprinttype ?? '') &&
+    /^(?:\d{4}\.\d{4,5}|[a-z-]+(?:\.[A-Z]{2})?\/\d{7})(?:v\d+)?$/i.test(fields.eprint)
+      ? 'arxiv:' + normalizeArxiv(fields.eprint)
       : '',
     /arxiv\.org\/abs\//.test(record.url) ? 'arxiv:' + normalizeArxiv(record.url) : '',
   ].filter(Boolean);
@@ -192,6 +194,7 @@ export function manuscriptResources(
   files: Array<{ id: string; path: string; text: string | null }>,
   rootId: string | null,
 ) {
+  const byPath = new Map(files.map((file) => [file.path, file]));
   const root = files.find((f) => f.id === rootId),
     resources = new Set<string>(),
     reachable = new Set<string>(),
@@ -225,7 +228,7 @@ export function manuscriptResources(
       }
     for (const m of text.matchAll(/\\(?:input|include)\s*\{([^}]+)\}/g)) {
       const path = normalize(m[1], '.tex');
-      walk(files.find((f) => f.path === path));
+      walk(byPath.get(path));
     }
   };
   walk(root);
@@ -235,6 +238,7 @@ export function bibliography(files: Array<{ path: string; text: string | null }>
   const records: Reference[] = [],
     warnings: string[] = [];
   const cited = new Set<string>();
+  const recordIds = new Map<Reference, string[]>();
   for (const f of files.filter((f) => f.path.endsWith('.tex')))
     for (const m of (f.text ?? '')
       .replace(/(?<!\\)%[^\n]*/g, '')
@@ -243,8 +247,8 @@ export function bibliography(files: Array<{ path: string; text: string | null }>
   for (const file of files.filter((f) => f.path.endsWith('.bib'))) {
     const parsed = parseBibtex(file.text ?? '');
     warnings.push(...parsed.errors.map((e) => `${file.path}: ${e}`));
-    for (const e of parsed.entries)
-      records.push({
+    for (const e of parsed.entries) {
+      const record: Reference = {
         id: `${file.path}:${e.start}`,
         provider: 'local',
         path: file.path,
@@ -257,16 +261,16 @@ export function bibliography(files: Array<{ path: string; text: string | null }>
         abstract: e.fields.abstract ?? '',
         bibtex: e.raw,
         issues: [],
-      });
+      };
+      records.push(record);
+      recordIds.set(record, [...new Set(recordIdentifiers(record, e.fields))]);
+    }
   }
   const keys = new Map<string, number>(),
     ids = new Map<string, number>();
-  const recordIds = new Map<Reference, string[]>();
   for (const r of records) {
     keys.set(r.key, (keys.get(r.key) ?? 0) + 1);
-    const values = [...new Set(identifiers(r))];
-    recordIds.set(r, values);
-    for (const id of values) ids.set(id, (ids.get(id) ?? 0) + 1);
+    for (const id of recordIds.get(r)!) ids.set(id, (ids.get(id) ?? 0) + 1);
   }
   for (const r of records) {
     if (!r.key) r.issues.push('Missing citation key');

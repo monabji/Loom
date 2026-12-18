@@ -1279,6 +1279,8 @@ test('command palette opens files and closes with Escape', async () => {
   await expect(palette).toBeVisible();
   const search = page.getByRole('combobox', { name: 'Search commands and files' });
   await expect(search).toBeFocused();
+  await search.fill('Create PDF');
+  await expect(palette).toContainText('Ctrl Shift B');
   await search.fill('main.tex');
   await search.press('Enter');
   await expect(page.getByRole('textbox', { name: 'LaTeX source editor' })).toBeVisible();
@@ -1427,6 +1429,17 @@ test('portable archive and build manifest export through the native save dialog'
     return current.ok && current.value ? current.value.id : '';
   });
   expect(projectId).not.toBe('');
+  const source = join(userData, 'synthetic-project', 'main.tex');
+  const before = await readFile(source);
+  await desktop.evaluate(({ dialog }, filePath) => {
+    dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+  }, source);
+  const rejected = await page.evaluate(
+    (id) => window.loom!.exportManuscript({ kind: 'portable', projectId: id }),
+    projectId,
+  );
+  expect(rejected.ok).toBe(false);
+  expect(await readFile(source)).toEqual(before);
   const safePath = join(userData, 'portable.zip');
   let target = safePath;
   await desktop.evaluate(({ dialog }, selected) => {

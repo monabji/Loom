@@ -12,6 +12,7 @@ import type { LatexWorkspace } from './workspace';
 import type { ManuscriptWorkspace } from '../manuscript/workspace';
 import type { ManuscriptComment } from '../../contracts/manuscript';
 GlobalWorkerOptions.workerSrc = workerUrl;
+const zoomLevels = [1, 1.25, 1.5, 2, 3];
 
 /** Paginated virtualization: one page/canvas/text layer is mounted at any time. */
 export function PdfViewer(props: {
@@ -231,11 +232,12 @@ export function PdfViewer(props: {
       y: Math.max(0, Math.min(1, (event.clientY - rect.top) / Math.max(1, rect.height))),
     };
   }
-  function beginComment(event: MouseEvent) {
+  function beginComment(event?: MouseEvent) {
     if (!commentMode() || !pdf()) return;
-    event.preventDefault();
-    event.stopPropagation();
-    setDraft(normalizedPoint(event));
+    event?.preventDefault();
+    event?.stopPropagation();
+    if (draft() || savingComment()) return;
+    setDraft(event ? normalizedPoint(event) : { page: pageNumber(), x: 0.5, y: 0.5 });
     setActiveComment(null);
     requestAnimationFrame(() =>
       document.querySelector<HTMLTextAreaElement>('.pdf-comment-form textarea')?.focus(),
@@ -334,11 +336,11 @@ export function PdfViewer(props: {
               persist();
             }}
           >
-            <option value="1">Fit width</option>
-            <option value="1.25">125%</option>
-            <option value="1.5">150%</option>
-            <option value="2">200%</option>
-            <option value="3">300%</option>
+            <For each={zoomLevels}>
+              {(level) => (
+                <option value={level}>{level === 1 ? 'Fit width' : level * 100 + '%'}</option>
+              )}
+            </For>
           </select>
         </label>
         <button
@@ -355,8 +357,6 @@ export function PdfViewer(props: {
           disabled={!pdf()}
           onClick={() => {
             setCommentMode((value) => !value);
-            setDraft(null);
-            setCommentBody('');
             setActiveComment(null);
           }}
         >
@@ -369,15 +369,24 @@ export function PdfViewer(props: {
         <div class="pdf-comment-drawer" role="region" aria-label="PDF comments">
           <div class="pdf-comment-drawer-head">
             <strong>Comments on page {pageNumber()}</strong>
+            <Show when={!draft()}>
+              <button class="text-button" onClick={() => beginComment()}>
+                Add at page center
+              </button>
+            </Show>
             <button class="text-button" onClick={() => setCommentMode(false)}>
               Close
             </button>
           </div>
+          <Show when={props.studio.error()}>
+            <p role="alert">{props.studio.error()}</p>
+          </Show>
           <Show when={draft()}>
             <div class="pdf-comment-form">
               <label>
-                New comment at this point
+                New comment on page {draft()!.page}
                 <textarea
+                  disabled={savingComment()}
                   rows="3"
                   maxLength={4000}
                   value={commentBody()}
@@ -387,6 +396,7 @@ export function PdfViewer(props: {
               </label>
               <div class="pdf-comment-form-row">
                 <select
+                  disabled={savingComment()}
                   aria-label="Comment severity"
                   value={commentSeverity()}
                   onChange={(event) =>
@@ -404,7 +414,15 @@ export function PdfViewer(props: {
                 >
                   {savingComment() ? 'Saving…' : 'Save comment'}
                 </button>
-                <button class="secondary-button" onClick={() => setDraft(null)}>
+                <button
+                  class="secondary-button"
+                  disabled={savingComment()}
+                  onClick={() => {
+                    setDraft(null);
+                    setCommentBody('');
+                    setCommentSeverity('note');
+                  }}
+                >
                   Cancel
                 </button>
               </div>
@@ -498,12 +516,12 @@ export function PdfViewer(props: {
           } else if (event.key === '+' || event.key === '=') {
             event.preventDefault();
             rememberedScroll = scroller.scrollTop;
-            setZoom((value) => Math.min(3, value + (value < 1.25 ? 0.25 : 0.5)));
+            setZoom((value) => zoomLevels.find((level) => level > value) ?? 3);
             persist();
           } else if (event.key === '-') {
             event.preventDefault();
             rememberedScroll = scroller.scrollTop;
-            setZoom((value) => Math.max(1, value - (value <= 1.25 ? 0.25 : 0.5)));
+            setZoom((value) => zoomLevels[Math.max(0, zoomLevels.indexOf(value) - 1)]);
             persist();
           } else if (event.key === '0') {
             event.preventDefault();
@@ -541,7 +559,13 @@ export function PdfViewer(props: {
                 onPointerUp={(event) => event.stopPropagation()}
                 onClick={(event) => {
                   event.stopPropagation();
+                  setCommentMode(true);
                   setActiveComment(comment.id);
+                  requestAnimationFrame(() =>
+                    document
+                      .querySelector<HTMLElement>('.pdf-comment-list li.active button')
+                      ?.focus(),
+                  );
                 }}
               />
             )}

@@ -934,6 +934,7 @@
 }
 .pdf-comment-drawer-head {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 10px;
@@ -964,6 +965,7 @@
 }
 .pdf-comment-form-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 7px;
   align-items: center;
   margin-top: 7px;

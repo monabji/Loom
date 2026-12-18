@@ -100,6 +100,15 @@ function withoutComments(text: string): string {
   );
 }
 
+export function citationCount(files: LintFile[]): number {
+  let count = 0;
+  for (const file of files) {
+    if (/\.(tex|sty|cls)$/i.test(file.path) && file.text.includes('cite'))
+      count += withoutComments(file.text).match(CITATION_COMMANDS)?.length ?? 0;
+  }
+  return count;
+}
+
 function isEscaped(text: string, index: number): boolean {
   let count = 0;
   for (let i = index - 1; i >= 0 && text[i] === '\\'; i--) count++;

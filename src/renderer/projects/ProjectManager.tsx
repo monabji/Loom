@@ -253,7 +253,7 @@ export function ProjectManager(props: {
           <Show when={!loading() && !error() && !entries().length}>
             <EmptyState icon="folder" title="A place for your next paper">
               <p>Create a LaTeX project or open a folder you already use.</p>
-              <p>Your writing, chats and working state stay on this computer.</p>
+              <p>Your paper stays in a local folder. No Loom account is required.</p>
               <div class="button-row">
                 <button
                   class="primary-button"
@@ -280,11 +280,12 @@ export function ProjectManager(props: {
               <div class="first-run-checklist">
                 <strong>Before you begin</strong>
                 <ol>
-                  <li>Try the sample paper to see source, PDF and tabs working together.</li>
+                  <li>Try the sample paper or open the folder containing your main .tex file.</li>
                   <li>
-                    Create a PDF. If LaTeX is missing, Loom explains exactly which tool is needed.
+                    Try creating a PDF. New packaged builds bundle a basic TeX toolchain; the
+                    published 0.3.0 AppImage needs a separate TeX installation.
                   </li>
-                  <li>Connect OpenCode or Codex when you want an agent in the paper.</li>
+                  <li>Optional assistants can send your text to their providers.</li>
                 </ol>
               </div>
             </EmptyState>

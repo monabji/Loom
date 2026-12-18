@@ -1,5 +1,5 @@
 import { promises as fs } from 'node:fs';
-import { basename, dirname, extname, isAbsolute, relative, resolve, join } from 'node:path';
+import { basename, dirname, extname, isAbsolute, relative, sep, join } from 'node:path';
 import { atomicReplace } from '../fs-atomic';
 
 export async function writeSourceExport(
@@ -7,20 +7,25 @@ export async function writeSourceExport(
   bytes: Uint8Array,
   project: { root: string; paths: string[] },
 ) {
-  if (extname(destination).toLowerCase() !== '.zip')
-    throw new Error('Choose a .zip filename for the source export.');
+  return writeProjectExport(destination, bytes, project.root, ['zip']);
+}
+
+export async function writeProjectExport(
+  destination: string,
+  bytes: Uint8Array,
+  root: string,
+  extensions: string[],
+) {
+  if (!extensions.includes(extname(destination).slice(1).toLowerCase()))
+    throw new Error(`Choose a .${extensions.join(' or .')} filename for the export.`);
   const directory = await fs.realpath(dirname(destination));
   const target = join(directory, basename(destination));
-  const projectRoot = await fs.realpath(project.root);
+  const projectRoot = await fs.realpath(root);
   const inside = relative(projectRoot, target);
-  if (!inside.startsWith('..') && !isAbsolute(inside))
-    throw new Error('Save the portable source archive outside the project folder.');
-  if (project.paths.some((path) => resolve(project.root, path) === target))
-    throw new Error(
-      'The export destination is a project input. Choose a location outside the project.',
-    );
+  if (inside !== '..' && !inside.startsWith('..' + sep) && !isAbsolute(inside))
+    throw new Error('Save the export outside the project folder.');
   try {
-    if ((await fs.lstat(target)).isSymbolicLink())
+    if (!(await fs.lstat(target)).isFile())
       throw new Error('Choose a regular file destination, not a symbolic link.');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;

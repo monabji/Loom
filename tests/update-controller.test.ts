@@ -180,3 +180,38 @@ it('compares release versions without treating equal versions as updates', async
   expect(compareVersions('0.10.0', '0.9.9')).toBe(1);
   expect(compareVersions('invalid', '0.2.1')).toBe(0);
 });
+
+it('does not offer a stale download after a failed recheck', async () => {
+  const { controller, updater } = setup();
+  controller.check();
+  expect(controller.state().canDownload).toBe(true);
+  updater.checkForUpdates.mockRejectedValueOnce(new Error('offline'));
+  controller.check();
+  await vi.waitFor(() => expect(controller.state().phase).toBe('error'));
+  expect(controller.state().canDownload).toBe(false);
+  expect(controller.download().ok).toBe(false);
+  expect(updater.downloadUpdate).not.toHaveBeenCalled();
+});
+
+it('limits external release links to the configured repository and matching tag', async () => {
+  const { controller } = setup({
+    supported: false,
+    releaseCheck: async () => ({
+      version: '0.2.0',
+      releaseUrl: 'https://github.com/other/repo/releases/tag/v0.2.0',
+    }),
+  });
+  controller.check();
+  await vi.waitFor(() => expect(controller.state().phase).toBe('available'));
+  expect(controller.state().releaseUrl).toBe('https://github.com/monabji/loom/releases');
+});
+
+it.each(['1.0.0-rc.1', '1.0.0junk'])(
+  'rejects non-stable check-only release %s',
+  async (version) => {
+    const { controller } = setup({ supported: false, releaseCheck: async () => ({ version }) });
+    controller.check();
+    await vi.waitFor(() => expect(controller.state().phase).toBe('error'));
+    expect(controller.state().canDownload).toBe(false);
+  },
+);

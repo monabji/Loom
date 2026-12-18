@@ -28,7 +28,9 @@ process.stdout.on('error',stop);process.stderr.on('error',stop);
 child.stdout.pipe(process.stdout);child.stderr.pipe(process.stderr);
 process.stdin.pipe(child.stdin);process.stdin.on('end',stop);process.on('SIGTERM',stop);process.on('SIGINT',stop);
 child.on('error',e=>{process.stderr.write(e.message);process.exit(127)});
-child.on('close',code=>{kill('SIGKILL');process.exitCode=code===null?130:code;owner.destroy();process.stdin.destroy()});
+// Descendants can keep inherited output pipes open, preventing close.
+child.once('exit',()=>kill('SIGKILL'));
+child.on('close',code=>{process.exitCode=code===null?130:code;owner.destroy();process.stdin.destroy()});
 `;
 export function spawnOwnedTool(
   executable: string,
@@ -134,6 +136,19 @@ type LatexEnvironmentOptions = { home?: string; path?: string; override?: string
 function latexDirectories(options: LatexEnvironmentOptions = {}) {
   const home = options.home ?? homedir();
   const override = options.override ?? process.env.LOOM_TEX_PATH;
+  const bundled = process.env.LOOM_BUNDLED_TOOLS;
+  const packaged =
+    bundled && isAbsolute(bundled)
+      ? [
+          join(
+            bundled,
+            'TinyTeX',
+            'bin',
+            process.platform === 'win32' ? 'windows' : 'x86_64-linux',
+          ),
+          bundled,
+        ]
+      : [];
   const fallback =
     process.platform === 'linux' && process.arch === 'x64'
       ? [join(home, '.TinyTeX/bin/x86_64-linux'), join(home, '.local/share/loom/bin')]
@@ -141,8 +156,8 @@ function latexDirectories(options: LatexEnvironmentOptions = {}) {
   return [
     ...new Set(
       (override !== undefined
-        ? override.split(delimiter)
-        : [...(options.path ?? process.env.PATH ?? '').split(delimiter), ...fallback]
+        ? [...override.split(delimiter), ...packaged]
+        : [...(options.path ?? process.env.PATH ?? '').split(delimiter), ...fallback, ...packaged]
       ).filter(isAbsolute),
     ),
   ];

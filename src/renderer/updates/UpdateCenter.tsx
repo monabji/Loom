@@ -220,8 +220,8 @@ export function UpdatesPanel(props: {
             </label>
             <p class="help-text">
               {value().supported
-                ? 'Updates are downloaded only after you choose Download. The current AppImage is kept as a rollback copy by the updater.'
-                : 'This build checks GitHub Releases for the latest version. Install the signed AppImage to enable in-app updates.'}
+                ? 'Updates are downloaded only after you choose Download. Installation replaces the AppImage. Keep a separate copy if you need to roll back.'
+                : 'This build checks GitHub Releases for the latest version, but in-app installation is not enabled on this platform yet. Download the release asset for your platform — if one is published for your version — to update manually.'}
             </p>
           </>
         )}

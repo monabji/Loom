@@ -33,6 +33,16 @@ import {
   type LineEnding,
 } from '../../domain/newlines';
 export { detectLineEnding, encodeNewlines, normalizeNewlines, type LineEnding };
+function reservedSegment(name: string): boolean {
+  const lower = name.toLowerCase();
+  return lower === '.git' || lower.startsWith('.loom-save-') || lower.startsWith('.loom-history-');
+}
+
+async function assertCanonicalRoot(root: string): Promise<void> {
+  if ((await fs.realpath(root)) !== root)
+    throw new Error('The project folder changed location. Open it again to reconnect.');
+}
+
 type DiskFile = { text: string | null; inode: string; revision: string; eol?: LineEnding };
 type CachedDiskFile = { signature: string; file: DiskFile };
 type IndexInput = { id: string; path: string; binary: boolean; state: number[] };
@@ -102,15 +112,7 @@ export class ProjectService {
         (_event, filename) => {
           const name = filename?.toString() ?? '';
           const segments = name.split(/[\\/]/);
-          if (
-            segments.some(
-              (segment) =>
-                segment === '.git' ||
-                segment.startsWith('.loom-save-') ||
-                segment.startsWith('.loom-history-'),
-            )
-          )
-            return;
+          if (segments.some(reservedSegment)) return;
           clearTimeout(this.watchDebounce);
           this.watchDebounce = setTimeout(() => {
             this.watchDebounce = undefined;
@@ -270,6 +272,9 @@ export class ProjectService {
   }
   private async safe(path: string): Promise<string> {
     relativePath.parse(path);
+    if (path.split('/').some(reservedSegment))
+      throw new Error('Cannot edit repository metadata or temporary files.');
+    await assertCanonicalRoot(this.root);
     const target = resolve(this.root, path);
     if (!target.startsWith(this.root + sep)) throw new Error('Path is outside this project.');
     let current = this.root;
@@ -293,12 +298,7 @@ export class ProjectService {
     const files: Array<{ path: string; key: string }> = [];
     const walk = async (dir: string) => {
       for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
-        if (
-          entry.name === '.git' ||
-          entry.name.startsWith('.loom-save-') ||
-          entry.name.startsWith('.loom-history-')
-        )
-          continue;
+        if (reservedSegment(entry.name)) continue;
         const path = join(dir, entry.name);
         if (entry.isSymbolicLink()) continue;
         if (entry.isDirectory()) await walk(path);
@@ -310,6 +310,7 @@ export class ProjectService {
       }
     };
     try {
+      await assertCanonicalRoot(this.root);
       await walk(this.root);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT')
@@ -517,6 +518,7 @@ export class ProjectService {
       this.store.recentProjects().map(async (entry) => {
         let available = false;
         try {
+          await assertCanonicalRoot(entry.path);
           available = (await fs.stat(entry.path)).isDirectory();
         } catch {
           /* Keep missing projects visible. */
@@ -530,6 +532,7 @@ export class ProjectService {
     if (!entry)
       throw new Error('This project is not in the local library. Open its folder to add it.');
     try {
+      await assertCanonicalRoot(entry.path);
       return await this.open(entry.path);
     } catch {
       throw new Error(
@@ -551,6 +554,7 @@ export class ProjectService {
           }
         }
         try {
+          await assertCanonicalRoot(last);
           return await this.open(last);
         } catch {
           throw new Error('The last project is unavailable. Open its folder to reconnect.');
@@ -728,7 +732,8 @@ export class ProjectService {
   }
   async importFolder(source: string, destination: string): Promise<ProjectSnapshot> {
     const src = await fs.realpath(source);
-    if (resolve(destination).startsWith(src + sep) || resolve(destination) === src)
+    const target = join(await fs.realpath(dirname(destination)), basename(destination));
+    if (target.startsWith(src + sep) || target === src)
       throw new Error('Choose a destination outside the source folder.');
     await fs.mkdir(destination, { recursive: false });
     for (const entry of await fs.readdir(src))
@@ -737,13 +742,27 @@ export class ProjectService {
         errorOnExist: true,
         force: false,
         filter: async (path) =>
-          !(await fs.lstat(path)).isSymbolicLink() && basename(path) !== '.git',
+          !(await fs.lstat(path)).isSymbolicLink() && !reservedSegment(basename(path)),
       });
     return this.open(destination);
   }
   async importZip(source: string, destination: string): Promise<ProjectSnapshot> {
-    const bytes = await fs.readFile(source);
-    if (bytes.length > 64 * 1024 * 1024) throw new Error('ZIP exceeds the 64 MiB import limit.');
+    const archive = await fs.open(source, constants.O_RDONLY | constants.O_NONBLOCK);
+    let bytes: Buffer;
+    try {
+      const stat = await archive.stat();
+      if (!stat.isFile() || stat.size > 64 * 1024 * 1024)
+        throw new Error('Choose a regular ZIP file within the 64 MiB import limit.');
+      bytes = Buffer.alloc(stat.size);
+      let offset = 0;
+      while (offset < bytes.length) {
+        const { bytesRead } = await archive.read(bytes, offset, bytes.length - offset, offset);
+        if (!bytesRead) throw new Error('ZIP changed during import.');
+        offset += bytesRead;
+      }
+    } finally {
+      await archive.close();
+    }
     let total = 0,
       count = 0;
     const entries = unzipSync(bytes, {
@@ -752,13 +771,7 @@ export class ProjectService {
         relativePath.parse(entryPath);
         // A paper archive must never install repository hooks, config or
         // Loom's own temporary files. Reject the whole archive before writing.
-        if (
-          entryPath
-            .split('/')
-            .some(
-              (segment) => segment.toLowerCase() === '.git' || segment.startsWith('.loom-save-'),
-            )
-        )
+        if (entryPath.split('/').some(reservedSegment))
           throw new Error('ZIP contains repository metadata or temporary files.');
         total += file.originalSize;
         if (++count > 2000 || total > 128 * 1024 * 1024)

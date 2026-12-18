@@ -82,7 +82,9 @@ async function launchElectron() {
   app = await _electron.launch({
     chromiumSandbox,
     ...(process.env.LOOM_AGENT_PACKAGED === '1'
-      ? { executablePath: resolve('release/linux-unpacked/loom') }
+      ? {
+          executablePath: process.env.LOOM_E2E_EXECUTABLE ?? resolve('release/linux-unpacked/loom'),
+        }
       : {}),
     args: [
       ...(process.env.LOOM_AGENT_PACKAGED === '1' ? [] : [resolve('out/main/index.js')]),
@@ -186,6 +188,17 @@ test.beforeEach(async () => {
   root = join(directory, 'paper');
   await mkdir(root);
   await writeFile(join(root, 'main.tex'), source);
+  if (process.env.LOOM_PHASE8_PROJECT && process.env.LOOM_AGENT_PACKAGED === '1') {
+    // The gated build must start after streaming begins, never on fixture refresh.
+    await writeFile(
+      join(root, 'loom.build.json'),
+      JSON.stringify({
+        version: 1,
+        root: 'main.tex',
+        settings: { ...defaultBuildSettings, autoBuild: false },
+      }),
+    );
+  }
   await writeFile(join(root, 'references.bib'), '@article{synthetic,title={Synthetic study}}\n');
   sessions = {};
   modelsAvailable = true;
@@ -1530,7 +1543,7 @@ test('packaged large project stays editable during compilation and streamed agen
     workload,
     executable:
       process.env.LOOM_AGENT_PACKAGED === '1'
-        ? resolve('release/linux-unpacked/loom')
+        ? (process.env.LOOM_E2E_EXECUTABLE ?? resolve('release/linux-unpacked/loom'))
         : 'development',
     limitation:
       'Synthetic OpenCode stream, not live provider evidence. The private source has a test-only TeX typesetting loop released after all 50 frames: overlap is synchronized, not ordinary compile throughput. Full observed build duration includes this gate. CPU/PSS are one uncontrolled shaped-workload sample, not provider latency or memory-growth evidence. Animation frames are not physical display presentation.',

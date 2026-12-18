@@ -643,6 +643,11 @@ export function ManuscriptStudio(props: {
                 />
               </Match>
               <Match when={props.studio.tab() === 'submission'}>
+                <Show when={props.latex.stale()}>
+                  <p class="studio-alert" role="alert">
+                    The ZIP uses your last successful build. Update the PDF to include newer edits.
+                  </p>
+                </Show>
                 <SubmissionPanel
                   report={props.studio.submission()}
                   accessibility={props.studio.accessibility()}
@@ -1356,8 +1361,8 @@ function SubmissionPanel(props: {
         <div>
           <h3>Submission preflight</h3>
           <p class="muted">
-            One-click arXiv bundle with .bbl and figures, reference checks, accessible PDF and a
-            reproducible manifest. Nothing is uploaded.
+            Check the files for your arXiv ZIP. Save exports outside the project folder. Nothing is
+            uploaded.
           </p>
         </div>
         <div class="studio-inline-actions">

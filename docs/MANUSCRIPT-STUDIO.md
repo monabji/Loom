@@ -14,7 +14,7 @@ Open it with **Ctrl/Cmd+Shift+M**, the **Manuscript studio** toolbar button, or 
 | `Left` / `Right` / `Home` / `End` | Move between studio tabs                       |
 | `Esc`                             | Close the studio or a dialog                   |
 
-Shortcuts are inactive while a dialog or form field has focus. The format shortcut is bound in the source editor; if focus is elsewhere, run **Format current file** from the command palette.
+Open dialogs handle their own keys. The Studio shortcut is inactive in text fields outside the source editor. The format shortcut is bound in the source editor. If focus is elsewhere, run **Format current file** from the command palette.
 
 ## Overview
 
@@ -81,6 +81,8 @@ If the source changed after that build, Loom warns and still uses the older snap
 
 ### arXiv ZIP
 
+Save Studio exports outside the project folder and keep the suggested file extension. If a selected build snapshot is unavailable, compile again before exporting.
+
 Choose **Export arXiv ZIP**. The native dialog suggests `arxiv-submission.zip`. The archive contains the root source, included files, figures and the `.bbl` beside the main document. It excludes generated files (`.aux`, `.log`, `.out`, `.toc`, `.fls`, `.fdb_latexmk`, `.synctex.gz`, `.blg`, `.bcf`, `.run.xml` and similar) and private paths (`.git`, `.loom`, `node_modules`, `.ssh`, credentials, secrets, `metadata.sqlite`).
 
 Expand **Included files** and **Excluded files** to audit the result. Keep the main file at the archive root: arXiv usually expects that, and a subfolder produces a warning. Nothing is uploaded; Loom only writes the ZIP where you choose.
@@ -109,7 +111,7 @@ Any LaTeX editor can open `paper/`. The archive includes up to 50 checkpoints an
 
 ### PDF comments
 
-In the PDF viewer, choose **Comment**, click a point on the page, write the note, choose Note, Suggestion or Issue, and **Save comment**. Markers appear at the page coordinates. Resolve, reopen or delete them from the viewer or the Review tab. Comments live in Loom's local `metadata.sqlite` under `review:<projectId>`; they never enter the project folder.
+In the PDF viewer, choose **Comment**, click a point on the page or use **Add at page center** from the keyboard, write the note, choose Note, Suggestion or Issue, and **Save comment**. Markers appear at the page coordinates. Resolve, reopen or delete them from the viewer or the Review tab. Comments live in Loom's local `metadata.sqlite` under `review:<projectId>`; they never enter the project folder.
 
 **Export annotated PDF** requires a successful build. It writes standard PDF text annotations at the saved points and appends review-notes pages listing every comment. The PDF must be 48 MiB or smaller, and a project can hold 2,000 comments. There are no threaded replies or body edits after saving; resolve or delete and add a new note instead. PDF comments are page-anchored, not line-anchored to source.
 

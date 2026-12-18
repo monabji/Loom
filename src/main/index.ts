@@ -20,7 +20,7 @@ import {
 } from 'electron';
 import { basename, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { pathToFileURL } from 'node:url';
+import { rendererEntry, rendererRecovery } from './renderer-policy';
 import {
   channels,
   emptyRequestSchema,
@@ -52,7 +52,7 @@ import {
   gitCommandSchema,
   sourceExportRequestSchema,
 } from '../contracts/git';
-import { writeSourceExport } from './source-export';
+import { writeSourceExport, writeProjectExport } from './source-export';
 import {
   appendFileSync,
   promises as fs,
@@ -64,10 +64,14 @@ import {
 
 let window: BrowserWindow | undefined;
 let closeAllowed = false;
-let crashRecoveries = 0;
+const canRecoverRenderer = rendererRecovery();
 const service = new ServiceController(() => {
   const child = utilityProcess.fork(join(__dirname, 'service.cjs'), [app.getPath('userData')], {
     serviceName: 'Loom local services',
+    env: {
+      ...process.env,
+      LOOM_BUNDLED_TOOLS: app.isPackaged ? join(process.resourcesPath, 'toolchain') : '',
+    },
   });
   return {
     postMessage: (message) => child.postMessage(message),
@@ -87,7 +91,7 @@ const service = new ServiceController(() => {
 });
 
 const rendererFile = join(__dirname, '../renderer/index.html');
-const rendererUrl = process.env.ELECTRON_RENDERER_URL || pathToFileURL(rendererFile).href;
+const rendererUrl = rendererEntry(rendererFile, app.isPackaged, process.env.ELECTRON_RENDERER_URL);
 
 let updates: UpdateController | undefined;
 
@@ -251,8 +255,17 @@ function createWindow(bounds?: { width: number; height: number }): void {
       current.webContents.send(channels.closeRequest, {});
     }
   });
-  current.webContents.on('render-process-gone', () => {
-    if (current.isDestroyed() || crashRecoveries++ >= 2) return;
+  current.webContents.on('render-process-gone', (_event, details) => {
+    if (current.isDestroyed() || closeAllowed || window !== current) return;
+    recordFailure('renderer-gone', details.reason);
+    if (!canRecoverRenderer(performance.now())) {
+      dialog.showErrorBox(
+        'Loom stopped responding',
+        'The editor crashed repeatedly. Restart Loom to retry.',
+      );
+      current.destroy();
+      return;
+    }
     const bounds = current.getBounds();
     createWindow(bounds);
     current.destroy();
@@ -270,8 +283,12 @@ function createWindow(bounds?: { width: number; height: number }): void {
   current.once('closed', () => {
     if (window === current) window = undefined;
   });
-  if (process.env.ELECTRON_RENDERER_URL) void current.loadURL(rendererUrl);
-  else void current.loadFile(rendererFile);
+  void current.loadURL(rendererUrl).catch((error) => {
+    if (current.isDestroyed()) return;
+    recordFailure('renderer-load', error);
+    dialog.showErrorBox('Loom could not open', 'The editor failed to load. Restart Loom to retry.');
+    current.destroy();
+  });
 }
 
 const locked = app.requestSingleInstanceLock();
@@ -530,8 +547,9 @@ if (!locked) {
           ].join('\n');
           bytes = Buffer.from(text, 'utf8');
         }
-        await fs.writeFile(selected.filePath, bytes, { mode: 0o600 });
-        await fs.chmod(selected.filePath, 0o600).catch(() => undefined);
+        if (service.projectLocation?.projectId !== request.projectId)
+          return failure('INVALID_REQUEST', 'The open paper changed. Retry the export.', true);
+        await writeProjectExport(selected.filePath, bytes, location.path, filters[0].extensions);
         return { ok: true, value: { cancelled: false } };
       } catch (error) {
         return failure(

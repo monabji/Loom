@@ -13,7 +13,7 @@ import type {
 import { buildManifestSchema } from '../../contracts/manuscript';
 import type { BuildService } from '../latex/builds';
 import type { ProjectService } from '../project/projects';
-import { lintLatex, type LintFile } from '../../domain/latexLint';
+import { citationCount, lintLatex, type LintFile } from '../../domain/latexLint';
 import { referenceSummary } from '../../domain/referencesQuality';
 import { resolveRecipe } from '../../domain/recipes';
 import { isSensitivePath } from '../../domain/sensitive';
@@ -49,6 +49,8 @@ export class SubmissionService {
   private async capture(projectId: string, buildId?: string): Promise<Captured> {
     const context = this.projects.buildContext(projectId);
     const retained = this.currentArtifact(projectId, buildId);
+    if (buildId && !retained)
+      throw new Error('The selected PDF build is unavailable. Refresh checks before exporting.');
     const excluded: Array<{ path: string; reason: string }> = [];
     const entries: SourceEntry[] = [];
     const included: string[] = [];
@@ -86,23 +88,25 @@ export class SubmissionService {
         included.push(path);
       }
       const bblPath = join(outputDir, basename(root, '.tex') + '.bbl');
-      try {
-        const bbl = await fs.readFile(bblPath);
+      const bbl = await fs.readFile(bblPath).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT') return null;
+        throw error;
+      });
+      if (bbl) {
         const target = posix.join(posix.dirname(root), basename(root, '.tex') + '.bbl');
-        if (sourceBytes + bbl.byteLength <= EXPANDED_LIMIT) {
-          if (sourcesCount(entries) >= 2000)
-            throw new Error('The submission supports at most 2,000 source files.');
-          // Prefer the fresh .bbl from the build snapshot over a stale source copy.
-          const duplicate = entries.findIndex((entry) => entry.path === target);
-          if (duplicate >= 0) entries.splice(duplicate, 1);
-          const duplicatePath = included.indexOf(target);
-          if (duplicatePath >= 0) included.splice(duplicatePath, 1);
-          sourceBytes += bbl.byteLength;
-          entries.push({ path: target, bytes: bbl });
-          included.push(target);
+        const duplicate = entries.findIndex((entry) => entry.path === target);
+        if (duplicate >= 0) {
+          sourceBytes -= entries[duplicate].bytes.byteLength;
+          entries.splice(duplicate, 1);
+          included.splice(included.indexOf(target), 1);
         }
-      } catch {
-        /* Reported by the bibliography check. */
+        if (sourcesCount(entries) >= 2000)
+          throw new Error('The submission supports at most 2,000 source files.');
+        sourceBytes += bbl.byteLength;
+        if (sourceBytes > EXPANDED_LIMIT)
+          throw new Error('The submission source exceeds the 128 MiB archive limit.');
+        entries.push({ path: target, bytes: bbl });
+        included.push(target);
       }
     } else {
       for (const file of context.files) {
@@ -162,7 +166,7 @@ export class SubmissionService {
         : '',
     }));
   }
-  private checks(captured: Captured): { checks: SubmissionCheck[]; warnings: string[] } {
+  private checks(captured: Captured) {
     const files = this.sources(captured);
     const rootText = files.find((file) => file.path === captured.root)?.text ?? '';
     const lint = lintLatex(files, { root: captured.root, accessibility: false });
@@ -171,13 +175,10 @@ export class SubmissionService {
     const missingFigures = lint.filter((issue) => issue.rule === 'missing-figure');
     const missingInputs = lint.filter((issue) => issue.rule === 'missing-input');
     const missingBibliography = lint.filter((issue) => issue.rule === 'missing-bibliography');
-    const bbl =
-      captured.included.includes(
-        posix.join(posix.dirname(captured.root), basename(captured.root, '.tex') + '.bbl'),
-      ) || captured.included.some((path) => path.endsWith('.bbl'));
-    const cites = [
-      ...rootText.matchAll(/\\[A-Za-z]*cite[A-Za-z]*\*?(?:\s*\[[^\]]*\]){0,2}\s*\{[^{}]+\}/g),
-    ].length;
+    const bbl = captured.included.includes(
+      posix.join(posix.dirname(captured.root), basename(captured.root, '.tex') + '.bbl'),
+    );
+    const cites = citationCount(files);
     const checks: SubmissionCheck[] = [];
     const add = (id: string, label: string, status: SubmissionCheck['status'], detail: string) =>
       checks.push({ id, label, status, detail: detail.slice(0, 1000) });
@@ -307,16 +308,13 @@ export class SubmissionService {
       'This preflight checks literal LaTeX syntax; custom macros and generated dependencies may be missed.',
       'A successful archive check does not prove publisher acceptance or scientific correctness.',
     ].slice(0, 100);
-    return { checks, warnings };
+    return { checks, warnings, citations: cites, bblAvailable: bbl };
   }
   async report(projectId: string, buildId?: string): Promise<SubmissionReport> {
-    const captured = await this.capture(projectId, buildId);
-    const { checks, warnings } = this.checks(captured);
-    const files = this.sources(captured);
-    const citations = files
-      .map((file) => file.text)
-      .join('\n')
-      .match(/\\[A-Za-z]*cite[A-Za-z]*\*?(?:\s*\[[^\]]*\]){0,2}\s*\{[^{}]+\}/g)?.length;
+    return this.describe(projectId, await this.capture(projectId, buildId));
+  }
+  private describe(projectId: string, captured: Captured): SubmissionReport {
+    const { checks, warnings, citations, bblAvailable } = this.checks(captured);
     return {
       kind: 'submission',
       projectId,
@@ -329,15 +327,15 @@ export class SubmissionService {
       figures: captured.included.filter(
         (path) => /\.(?:pdf|png|jpe?g|eps|svg)$/i.test(path) && !path.endsWith('.bbl'),
       ).length,
-      citations: citations ?? 0,
-      bblAvailable: captured.included.some((path) => path.endsWith('.bbl')),
+      citations,
+      bblAvailable,
       sourceBytes: captured.sourceBytes,
     };
   }
   async archive(projectId: string, buildId?: string) {
     const captured = await this.capture(projectId, buildId);
     if (!captured.entries.length) throw new Error('There are no files to archive.');
-    const report = await this.report(projectId, buildId);
+    const report = this.describe(projectId, captured);
     const bytes = zip(captured.entries);
     return { report, bytes };
   }

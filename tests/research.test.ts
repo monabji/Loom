@@ -363,3 +363,25 @@ it('allows explicit distinct-source import for a title-only collision', async ()
   expect(repeated.message).toContain('existing');
   expect(await readFile(join(root, 'refs.bib'), 'utf8')).toBe(result);
 });
+
+it('honors local search cancellation during a filesystem refresh', async () => {
+  const { projects, id, research } = await setup();
+  let entered!: () => void, release!: () => void;
+  const started = new Promise<void>((resolve) => (entered = resolve));
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  vi.spyOn(projects, 'refresh').mockImplementationOnce(async () => {
+    entered();
+    await gate;
+  });
+  const pending = research.command({
+    type: 'search',
+    projectId: id,
+    requestId: 'local-refresh',
+    provider: 'local',
+    query: '',
+  });
+  await started;
+  await research.command({ type: 'cancel', requestId: 'local-refresh' });
+  release();
+  await expect(pending).rejects.toThrow('canceled');
+});

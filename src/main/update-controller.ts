@@ -68,14 +68,9 @@ export function compareVersions(left: string, right: string): number {
   return 0;
 }
 
-function safeReleaseUrl(value: string | undefined, fallback: string): string {
-  try {
-    const url = new URL(value ?? fallback);
-    if (url.protocol !== 'https:' || url.hostname !== 'github.com') return fallback;
-    return url.href;
-  } catch {
-    return fallback;
-  }
+function safeReleaseUrl(value: string | undefined, fallback: string, version: string): string {
+  const tag = fallback + '/tag/';
+  return value === tag + 'v' + version || value === tag + version ? value : fallback;
 }
 
 function notes(value: UpdateInfoLike['releaseNotes']): string | undefined {
@@ -179,7 +174,7 @@ export class UpdateController {
         phase: 'error',
         error: (error?.message ?? 'Update check failed.').slice(0, 2000),
         canCheck: true,
-        canDownload: !!this.current.latestVersion,
+        canDownload: this.current.phase === 'downloading' || this.current.canDownload,
         canInstall: false,
       }),
     );
@@ -201,6 +196,11 @@ export class UpdateController {
     this.persist();
     this.set({
       phase: 'checking',
+      latestVersion: undefined,
+      releaseNotes: undefined,
+      releaseDate: undefined,
+      releaseUrl: this.options.releaseUrl,
+      skipped: false,
       error: undefined,
       checkedAt: this.options.preferences.lastCheckedAt,
       canCheck: false,
@@ -213,7 +213,7 @@ export class UpdateController {
           phase: 'error',
           error: error instanceof Error ? error.message.slice(0, 2000) : 'Update check failed.',
           canCheck: true,
-          canDownload: !!this.current.latestVersion,
+          canDownload: this.current.phase === 'downloading' || this.current.canDownload,
         }),
       );
     } else {
@@ -229,14 +229,15 @@ export class UpdateController {
     try {
       const release = await check();
       const latest = release.version.trim().replace(/^v/, '');
-      if (!versionParts(latest)) throw new Error('The latest release has an invalid version.');
+      if (latest.length > 80 || !/^\d+\.\d+\.\d+$/.test(latest))
+        throw new Error('The latest release has an invalid version.');
       const available = compareVersions(latest, this.options.currentVersion) > 0;
       this.set({
         phase: available ? 'available' : 'up-to-date',
         latestVersion: latest,
         releaseNotes: notes(release.notes),
-        releaseDate: release.releaseDate,
-        releaseUrl: safeReleaseUrl(release.releaseUrl, this.current.releaseUrl),
+        releaseDate: release.releaseDate?.slice(0, 80),
+        releaseUrl: safeReleaseUrl(release.releaseUrl, this.options.releaseUrl, latest),
         skipped: available && this.options.preferences.skippedVersion === latest,
         checkedAt: this.now(),
         error: undefined,
@@ -268,7 +269,7 @@ export class UpdateController {
           retryable: false,
         },
       };
-    if (!this.current.latestVersion)
+    if (!this.current.latestVersion || !this.current.canDownload)
       return {
         ok: false,
         error: {

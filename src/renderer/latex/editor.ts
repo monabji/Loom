@@ -137,15 +137,5 @@ export function languageExtensions(
       { key: 'Mod-Space', run: startCompletion },
       ...completionKeymap,
     ]),
-    // These events serve visible toolbar actions as well as keyboard shortcuts.
-    keymap.of([
-      {
-        key: 'Mod-Shift-b',
-        run: () => {
-          void latex.compile();
-          return true;
-        },
-      },
-    ]),
   ];
 }

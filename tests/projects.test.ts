@@ -741,3 +741,42 @@ it('preserves editable sample copies and validates opening the main document fol
     await rm(base, { recursive: true, force: true });
   }
 });
+
+it.each(['.git/config', 'sub/.GIT/hooks/run', '.loom-save-hidden', '.loom-history-temp/file'])(
+  'rejects reserved project destinations before writing %s',
+  async (path) => {
+    await expect(service.command({ type: 'create', path })).rejects.toThrow('repository metadata');
+    await expect(fs.stat(join(root, path))).rejects.toMatchObject({ code: 'ENOENT' });
+  },
+);
+
+it('refuses redirected active, recent and startup project paths', async () => {
+  const id = service.snapshot().id;
+  const other = join(dir, 'other');
+  await mkdir(other);
+  await rename(root, join(dir, 'original'));
+  await symlink(other, root, 'dir');
+  await expect(service.command({ type: 'create', path: 'other.tex' })).rejects.toThrow(
+    'changed location',
+  );
+  await expect(fs.stat(join(other, 'other.tex'))).rejects.toMatchObject({ code: 'ENOENT' });
+  await expect(service.reopen(id)).rejects.toThrow('unavailable');
+  await expect(new ProjectService(store).current()).rejects.toThrow('unavailable');
+  expect(await service.library()).toMatchObject([{ id, available: false }]);
+});
+
+it('rejects an oversized sparse archive before reading its contents', async () => {
+  const path = join(dir, 'large.zip');
+  await writeFile(path, '');
+  await fs.truncate(path, 64 * 1024 * 1024 + 1);
+  const reads = vi.spyOn(fs, 'readFile');
+  await expect(service.importZip(path, join(dir, 'import'))).rejects.toThrow('64 MiB');
+  expect(reads).not.toHaveBeenCalled();
+});
+
+it('rejects a folder import through an alias into the source before creating the destination', async () => {
+  const alias = join(dir, 'alias');
+  await symlink(root, alias, 'dir');
+  await expect(service.importFolder(root, join(alias, 'copy'))).rejects.toThrow('outside');
+  await expect(fs.stat(join(root, 'copy'))).rejects.toMatchObject({ code: 'ENOENT' });
+});

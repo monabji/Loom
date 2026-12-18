@@ -129,3 +129,22 @@ it.skipIf(process.platform !== 'linux')(
   },
   5000,
 );
+
+it.skipIf(process.platform !== 'linux')(
+  'finishes when a descendant inherits the exited tool’s output pipes',
+  async () => {
+    const { runTool } = await import('../src/services/latex/tools');
+    const result = await runTool(
+      process.execPath,
+      [
+        '-e',
+        `
+    require('node:child_process').spawn('/bin/sleep', ['8'], {stdio: 'inherit'}).unref();
+    console.log('done');
+  `,
+      ],
+      { timeoutMs: 3000 },
+    );
+    expect(result).toMatchObject({ code: 0, stdout: 'done\n' });
+  },
+);

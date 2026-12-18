@@ -199,3 +199,18 @@ describe('portable source export', () => {
     }
   });
 });
+
+it('protects project inputs even in folders with two leading dots', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'loom-export-'));
+  try {
+    await mkdir(join(root, '..draft'));
+    await expect(
+      writeSourceExport(join(root, '..draft', 'paper.zip'), Buffer.from('zip'), {
+        root,
+        paths: [],
+      }),
+    ).rejects.toThrow('outside the project');
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});

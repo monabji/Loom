@@ -341,3 +341,22 @@ describe('SubmissionService', () => {
     );
   }, 30_000);
 });
+
+it('counts citations in included chapters and requires the correct bibliography output', async () => {
+  const h = await harness();
+  const { id, root } = await h.open();
+  await writeFile(
+    join(root, 'main.tex'),
+    String.raw`\documentclass{article}
+ % \cite{comment}
+ \begin{document}\input{sections/intro}\end{document}`,
+  );
+  await writeFile(join(root, 'sections/intro.tex'), String.raw`Study \cite{example2026}.`);
+  await writeFile(join(root, 'other.bbl'), 'unrelated');
+  await h.projects.refresh();
+  const report = await h.submission.report(id);
+  expect(report.citations).toBe(1);
+  expect(report.bblAvailable).toBe(false);
+  expect(report.checks.find((check) => check.id === 'bibliography')?.status).toBe('warn');
+  await expect(h.submission.archive(id, 'superseded')).rejects.toThrow('Refresh checks');
+});

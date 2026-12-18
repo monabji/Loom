@@ -116,6 +116,9 @@ test('local reference preview, keyboard citation and repeated import preserve bi
 test('search clear, empty state, contextual agent evidence and narrow modal stay usable', async () => {
   await cursor();
   await references();
+  await page.getByLabel('Search references', { exact: true }).press('Control+Shift+M');
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+  await expect(page.getByRole('dialog', { name: 'References', exact: true })).toBeVisible();
   await page.getByLabel('Search references', { exact: true }).fill('no matches');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(

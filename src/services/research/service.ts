@@ -65,12 +65,15 @@ export class ResearchService {
       try {
         await this.projects.run(async () => {
           await this.projects.current();
-          this.projects.buildContext(command.projectId);
+          this.projects.assertProject(command.projectId);
         });
         if (controller.signal.aborted) throw new Error('Search canceled or timed out.');
         if (command.provider === 'local')
-          return this.projects.run(async () => {
-            await this.projects.refresh();
+          return await this.projects.run(async () => {
+            this.projects.assertProject(command.projectId);
+            if (controller.signal.aborted) throw new Error('Search canceled or timed out.');
+            await this.projects.refresh(true);
+            if (controller.signal.aborted) throw new Error('Search canceled or timed out.');
             const context = this.projects.buildContext(command.projectId);
             const result = bibliography(context.files);
             const query = command.query.toLowerCase().trim();

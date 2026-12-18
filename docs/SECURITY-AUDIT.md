@@ -173,7 +173,31 @@ true and the evidence is linked from the release notes.
   updated with the audit date and report link.
 - Retest: included for fixed high and critical findings.
 
-## Current self-audit evidence (6 December 2026)
+## Focused desktop review (18 December 2026)
+
+This source review covered window isolation, preload and IPC routing, project paths,
+renderer recovery, tool supervision and update state. The main process checks the
+sending window and main frame before dispatch. The preload exposes typed operations
+and the main process validates requests again. Packaged builds now ignore the
+development renderer URL when selecting both the page and the trusted IPC location.
+
+- Renderer recovery allows two automatic replacements in a rolling minute. Repeated
+  crashes and failed loads now leave a local diagnostic and show an error.
+- Project operations reject redirected canonical roots and reserve Git metadata and
+  Loom temporary paths. Folder imports check the resolved destination parent. ZIP
+  imports check the open file's size before allocating the input buffer.
+- On Linux the supervisor terminates the process group when its leader exits, so a
+  descendant holding an inherited pipe cannot indefinitely delay completion.
+- A failed update recheck clears stale download eligibility. Check-only builds accept
+  stable numeric tags and restrict release links to the matching repository and tag.
+
+All 82 tests passed in the focused Vitest suites for contracts, renderer policy,
+projects, project library, sensitive files, owned tools and updates. See the [launch review](LAUNCH-REVIEW.md) for separate packaged Electron and test-key checks. Path checks
+cannot prevent concurrent filesystem swaps or hard-link aliases. Process groups
+cannot contain descendants that start separate sessions. Renderer recovery cannot
+restore edits that never reached persistent storage.
+
+## Historical self-audit evidence (6 December 2026)
 
 These are maintainer-run checks, not an independent audit:
 
