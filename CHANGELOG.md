@@ -2,10 +2,17 @@
 
 All notable changes to Loom are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.0.0] - Unreleased
+
+### Added
+
+- Bundled basic TeX toolchain (TinyTeX + TexLab) in new packaged AppImage and Windows installer builds. The published 0.3.0 release is unchanged and still needs a separate TeX installation. The Windows x64 installer is an unsigned preview: the release workflow now builds and uploads it, but no release has published it yet and native validation is pending.
 
 ### Fixed
 
+- Aligned the PDF build shortcut, added keyboard placement of PDF comments and kept format previews tied to their source files.
+- Protected Studio export destinations and checked submission archives against the selected snapshot. Reduced repeated work in bibliography searches.
+- Hardened packaged startup, crash recovery, project paths and tool cleanup. Improved release verification, license notices and updater feedback.
 - Desktop launches find Codex and OpenCode in their standard per-user install folders even when the desktop PATH differs from the terminal. Both agents use live API checks rather than version gates, including when the CLI does not report a version.
 
 ## [0.3.0] - 2026-12-08

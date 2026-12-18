@@ -206,19 +206,25 @@ try {
   usageError(`could not parse ${lockPath}: ${error.message}`);
 }
 
-if (!lock || typeof lock !== 'object' || !lock.packages || typeof lock.packages !== 'object') {
+if (
+  lock?.lockfileVersion !== 3 ||
+  !lock.packages ||
+  typeof lock.packages !== 'object' ||
+  Array.isArray(lock.packages) ||
+  !Object.hasOwn(lock.packages, '') ||
+  Object.values(lock.packages).some(
+    (entry) => !entry || typeof entry !== 'object' || Array.isArray(entry),
+  )
+) {
   usageError('package-lock.json must contain a lockfileVersion 3 "packages" map');
 }
 
-const rootEntry = lock.packages[''] ?? {};
+const rootEntry = lock.packages[''];
 const rootName = rootEntry.name || lock.name || path.basename(process.cwd());
 const rootVersion = rootEntry.version || lock.version || null;
 const outputPath = path.resolve(output ?? defaultOutputPath());
 
 const entries = Object.entries(lock.packages);
-if (!Object.hasOwn(lock.packages, '')) {
-  entries.push(['', { name: rootName, version: rootVersion, license: lock.license }]);
-}
 entries.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
 
 const packages = entries.map(([packagePath, entry], index) => {

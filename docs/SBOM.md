@@ -1,7 +1,7 @@
 # SBOM
 
 Loom can generate a Software Bill of Materials in SPDX 2.3 JSON from
-`package-lock.json`. The SBOM lists the npm dependency graph, versions, declared
+`package-lock.json`. The SBOM lists the npm package inventory, versions, declared
 licenses, package URLs and registry checksums where the lockfile has them. It
 is generated locally and never uses the network.
 
@@ -18,17 +18,16 @@ node scripts/sbom.mjs
 
 With no `--output`, the file is written to `release/loom-sbom.spdx.json` when a
 `release/` directory exists, otherwise to `loom-sbom.spdx.json` in the current
-directory. For a release, use a versioned name:
+directory. For a release, use the workflow filename:
 
 ```sh
-VERSION="$(node -p "require('./package.json').version")"
-node scripts/sbom.mjs --output "release/Loom-${VERSION}.spdx.json"
+node scripts/sbom.mjs --output "release/loom-sbom.spdx.json"
 ```
 
 The command prints the package count, including the root package:
 
 ```text
-Wrote 469 packages (including root loom@0.2.1) to /path/to/release/Loom-0.2.1.spdx.json
+Wrote 473 packages (including root loom@1.0.0) to /path/to/release/loom-sbom.spdx.json
 ```
 
 Set `SOURCE_DATE_EPOCH` to make the timestamp reproducible. With the same
@@ -38,12 +37,12 @@ namespace is derived from the SHA-256 of `package-lock.json`.
 
 ```sh
 SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" \
-  node scripts/sbom.mjs --output "release/Loom-${VERSION}.spdx.json"
+  node scripts/sbom.mjs --output "release/loom-sbom.spdx.json"
 ```
 
 The generator requires lockfile version 3 with a `packages` map. It exits
 non-zero with a clear message for a missing or unparsable lockfile, a lockfile
-without `packages`, an invalid `SOURCE_DATE_EPOCH`, or a write failure.
+without a valid `packages` map and root entry, an invalid `SOURCE_DATE_EPOCH`, or a write failure.
 
 ## Inspect
 
@@ -51,7 +50,7 @@ Use `jq` or Node. The SBOM is ordinary JSON; no network or special tool is
 needed.
 
 ```sh
-SBOM="release/Loom-0.2.1.spdx.json"
+SBOM="release/loom-sbom.spdx.json"
 
 jq '.spdxVersion, .name, (.packages | length)' "$SBOM"
 jq -r '.packages[] | [.name, (.versionInfo // ""), .licenseDeclared] | @tsv' "$SBOM" | head
@@ -71,7 +70,7 @@ A package entry has this shape:
 ```json
 {
   "name": "zod",
-  "SPDXID": "SPDXRef-Package-0469-zod",
+  "SPDXID": "SPDXRef-Package-0473-zod",
   "downloadLocation": "https://registry.npmjs.org/zod/-/zod-4.6.7.tgz",
   "filesAnalyzed": false,
   "licenseConcluded": "NOASSERTION",
@@ -98,18 +97,18 @@ extra check; absence of a validator is not a reason to skip inspection.
 
 ## Attach to a release
 
-Use the versioned asset name `Loom-<version>.spdx.json` and publish a checksum
+Use the asset name `loom-sbom.spdx.json` and publish a checksum
 next to it:
 
 ```sh
-(cd release && sha256sum "Loom-${VERSION}.spdx.json" > "Loom-${VERSION}.spdx.json.sha256")
+(cd release && sha256sum "loom-sbom.spdx.json" > "loom-sbom.spdx.json.sha256")
 ```
 
-Add both files to the GitHub release, list them in the release notes, and
-record the SBOM hash in `Loom-<version>.build-manifest.json`. The full asset
-list and ordering are in [RELEASE-INTEGRITY.md](RELEASE-INTEGRITY.md).
-`scripts/verify-release.mjs` reports `Loom-<version>.spdx.json` when it sits
-next to the AppImage.
+The workflow publishes both files. The verifier checks the SBOM checksum
+when both files are present beside the AppImage. Use `--sbom` to require both.
+This checks file integrity only. Review the inventory separately. The optional
+manual [audit procedure](RELEASE-INTEGRITY.md) also records the SBOM hash
+in a release manifest.
 
 The SBOM is currently a separate release asset. It is not embedded in the
 AppImage, and it does not replace the GPL-3.0-or-later source obligation or the
@@ -127,7 +126,7 @@ signature is added when a release signing key is configured.
 | `integrity`              | `checksums`         | SRI base64 decoded and written as lowercase hex; `SHA512`, `SHA384`, `SHA256` or `SHA1` |
 | `resolved`               | `downloadLocation`  | `NOASSERTION` when absent                                                               |
 | package path and version | `externalRefs` purl | `pkg:npm/<name>@<version>`, scoped names use `%40scope/name`                            |
-| root entry               | root package        | Always included, even if the `packages` map lacks the `""` key                          |
+| root entry               | root package        | Required at the `""` key                                                                |
 | every package            | `relationships`     | `SPDXRef-DOCUMENT DESCRIBES <package>`                                                  |
 
 The document uses `SPDX-2.3`, `CC0-1.0` as its data license, and

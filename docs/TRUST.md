@@ -1,6 +1,6 @@
 # Trust and data flow
 
-Applies to Loom 0.2.1 (December 2026). This document states what Loom stores, what leaves the
+Applies to Loom 0.3.0 (December 2026). The published release is Linux x86_64 only; Windows installer previews are unvalidated. This document states what Loom stores, what leaves the
 machine, and what the guarantees do not cover. It is descriptive, not a certification. The audit
 plan is in [SECURITY-AUDIT.md](SECURITY-AUDIT.md); the per-destination table is in
 [DATA-FLOW.md](DATA-FLOW.md).
@@ -26,6 +26,7 @@ Open diagnostics folder**) to open the exact directory.
 | Project folder                   | Every `.tex`, `.bib`, figure, class and asset file the author keeps there.                                   | No        |
 | `metadata.sqlite`                | Project registry; serialized Yjs documents; full-text search index; preferences; conversations; build state. | No        |
 | `history/` and `agent-recovery/` | Checkpoint records; exact blob bytes by SHA-256; before/after agent-turn copies.                             | No        |
+| `sample-papers/`                 | Editable built-in samples. Back these up before deleting application data.                                   | No        |
 | Chromium profile                 | IndexedDB recovery journals (`loom:<project>:<file>`), local storage, caches, cookies.                       | No        |
 | `loom-crash.log`; update state   | Bounded crash records; daily-check flag, last check time, skipped version and a random updater UUID.         | No        |
 
@@ -98,10 +99,14 @@ TLS protects content.
 - History blobs are addressed by SHA-256 and verified on read and before restore.
 - Each release publishes `Loom-<version>.AppImage.sha256`; the in-app updater verifies the
   SHA-512 value in `latest-linux.yml` before install.
-- Releases are not platform-code-signed. They publish SHA-256 checksums and, when a release key is
-  configured, a detached Ed25519 signature and public key. Checksums detect corruption and
-  unsophisticated tampering, not authorship: a compromised GitHub release account could replace
-  artifact, checksum and signature together unless the public key is verified out of band.
+- The currently published release artifacts are not platform-code-signed. They publish SHA-256
+  checksums and, when a release key is configured, a detached Ed25519 signature and public key.
+  The Windows workflow can Authenticode-sign an installer when signing secrets are configured;
+  the current Windows preview is unsigned. Checksums detect corruption and unsophisticated
+  tampering, not authorship: a compromised GitHub release account could replace an artifact,
+  checksum and signature together unless the public key is verified out of band. The optional
+  Ed25519 signature covers the AppImage only, not Authenticode. See [INSTALL.md](INSTALL.md) for
+  Windows reputation and antivirus guidance.
 - The source for each build is the tagged GPL-3.0-or-later tree. An SPDX SBOM is generated, but
   there is no bit-for-bit reproducible-build guarantee yet and no external audit.
 
@@ -174,7 +179,7 @@ Crossref lookup, Zotero search, an agent turn and a Git push. Compare destinatio
 
 ## Residual risks and honest limits
 
-- There is no encryption at rest, no code signing and no automatic SBOM; the updater UUID is a
+- There is no encryption at rest, no platform code signing on published releases and no automatic SBOM; the updater UUID is a
   real pseudonymous identifier, though not an account.
 - Agent behavior depends on OpenCode or Codex and the provider you configure. Loom cannot
   guarantee what an agent reads or sends after you grant it access.

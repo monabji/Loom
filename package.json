@@ -1,6 +1,6 @@
 {
   "name": "loom",
-  "version": "0.3.0",
+  "version": "1.0.0",
   "description": "A local scientific writing workspace — LaTeX source, builds and PDF",
   "desktopName": "org.loom.workspace.desktop",
   "author": "Loom contributors",
@@ -23,6 +23,8 @@
     "check": "npm run format:check && npm run typecheck && npm test && npm run build",
     "build": "electron-vite build",
     "package": "npm run build && electron-builder --linux dir --publish never",
+    "package:windows": "npm run build && electron-builder --win nsis --x64 --publish never",
+    "package:windows:signed": "npm run package:windows -- -c.forceCodeSigning=true",
     "package:appimage": "npm run build && electron-builder --linux AppImage --publish never",
     "try:phase3": "node scripts/try-phase-3.mjs",
     "try:phase7": "node scripts/try-phase-7.mjs",
@@ -64,13 +66,31 @@
     "electron": "45.2.1",
     "electron-builder": "26.18.0",
     "electron-vite": "6.0.0",
+    "js-yaml": "4.3.2",
     "prettier": "3.9.10",
     "typescript": "6.0.3",
-    "vite": "8.3.5",
+    "vite": "8.3.8",
     "vite-plugin-solid": "2.11.15",
     "vitest": "5.1.0"
   },
   "build": {
+    "afterPack": "./scripts/bundle-tex.cjs",
+    "toolsets": {
+      "nsis": "1.2.1",
+      "winCodeSign": "1.1.0"
+    },
+    "win": {
+      "icon": "design/brand/loom-app-icon.png",
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "artifactName": "Loom-Setup-${version}-x64.exe"
+    },
     "appId": "org.loom.workspace",
     "productName": "Loom",
     "directories": {
@@ -137,11 +157,32 @@
       {
         "from": "src/renderer/ui/provider-assets/README.md",
         "to": "notices/provider-marks.md"
+      },
+      {
+        "from": "node_modules",
+        "to": "notices/npm",
+        "filter": [
+          "**/{LICENSE,license,LICENSE.md,license.md,LICENSE.txt,license.txt,NOTICE,NOTICE.txt}"
+        ]
+      },
+      {
+        "from": "docs/notices/lazy-val.txt",
+        "to": "notices/npm/lazy-val/LICENSE"
+      },
+      {
+        "from": "docs/notices/OpenCode-SDK-LICENSE.txt",
+        "to": "notices/npm/@opencode-ai/sdk/LICENSE"
       }
     ]
   },
   "license": "GPL-3.0-or-later",
   "overrides": {
-    "cross-spawn": "8.0.0"
+    "cross-spawn": "8.0.0",
+    "electron-updater": {
+      "semver": "7.8.6"
+    },
+    "app-builder-lib": {
+      "semver@7.7.x": "7.8.6"
+    }
   }
 }

@@ -6,19 +6,21 @@ import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 
-const USAGE = `Verify a Loom AppImage with its SHA-256 file, an optional detached
-Ed25519 signature, and report a nearby SBOM when one is present.
+const USAGE = `Verify a Loom release artifact with its SHA-256 file, an optional detached
+Ed25519 signature, Linux update metadata, and a nearby SBOM checksum when available.
 
 Usage:
-  node scripts/verify-release.mjs <AppImage> [options]
+  node scripts/verify-release.mjs <artifact> [options]
 
 Options:
-  --sha256 <file>      SHA-256 file. Default: <AppImage>.sha256
+  --sha256 <file>      SHA-256 file. Default: <artifact>.sha256
+  --metadata <file>    Linux only: check latest-linux.yml against the AppImage's version,
+                       name, size and SHA-512 (requires npm ci).
   --signature <file>   Detached Ed25519 signature.
                        Default: <AppImage>.sig when that file exists
   --public-key <file>  PEM Ed25519 public key used to verify --signature
-  --sbom <file>        SBOM file to report. Default: loom-sbom.spdx.json or
-                       <AppImage without .AppImage>.spdx.json next to the AppImage
+  --sbom <file>        SBOM to check (requires .sha256). Default: loom-sbom.spdx.json or
+                       <artifact>.spdx.json next to the artifact
   -h, --help           Show this help
 
 Exit codes:
@@ -32,6 +34,7 @@ No network access is used. Signature verification requires OpenSSL 3 or newer.
 
 const VALUE_OPTIONS = new Map([
   ['--sha256', 'sha256'],
+  ['--metadata', 'metadata'],
   ['--signature', 'signature'],
   ['--public-key', 'publicKey'],
   ['--sbom', 'sbom'],
@@ -57,6 +60,7 @@ function requireFile(filePath, label) {
 function parseArgs(argv) {
   const options = {
     appImage: null,
+    metadata: null,
     sha256: null,
     signature: null,
     publicKey: null,
@@ -102,10 +106,10 @@ function parseArgs(argv) {
   }
 
   if (positionals.length === 0) {
-    usageError('an AppImage path is required');
+    usageError('a release artifact path is required');
   }
   if (positionals.length > 1) {
-    usageError('only one AppImage path may be given');
+    usageError('only one release artifact path may be given');
   }
 
   options.appImage = path.resolve(positionals[0]);
@@ -145,7 +149,7 @@ function parseChecksumFile(contents, targetName, checksumPath) {
 
   const matching = candidates.filter((candidate) => {
     if (!candidate.file) {
-      return true;
+      return candidates.length === 1;
     }
     return path.basename(candidate.file.replaceAll('\\', '/')) === targetName;
   });
@@ -160,11 +164,6 @@ function parseChecksumFile(contents, targetName, checksumPath) {
       return matching[0].hash;
     }
     usageError(`checksum file has conflicting entries for ${targetName}`);
-  }
-
-  // A one-line checksum file remains useful when a download was renamed.
-  if (candidates.length === 1) {
-    return candidates[0].hash;
   }
 
   usageError(`no SHA-256 entry for ${targetName} in ${checksumPath}`);
@@ -272,37 +271,68 @@ function findSbom(appImage, explicitPath) {
 
 const options = parseArgs(process.argv.slice(2));
 const appImage = options.appImage;
-requireFile(appImage, 'AppImage');
+requireFile(appImage, 'release artifact');
 
 const checksumPath = path.resolve(options.sha256 ?? `${appImage}.sha256`);
 requireFile(checksumPath, 'checksum file');
 
-console.log(`AppImage: ${appImage}`);
+console.log(`Release artifact: ${appImage}`);
 console.log(`Checksum file: ${checksumPath}`);
 
-let expectedChecksum;
-try {
-  expectedChecksum = parseChecksumFile(
-    readFileSync(checksumPath, 'utf8'),
-    path.basename(appImage),
-    checksumPath,
-  );
-} catch (error) {
-  usageError(`could not read ${checksumPath}: ${error.message}`);
+async function checkFile(file, checksumPath, label) {
+  let expected, actual;
+  try {
+    expected = parseChecksumFile(
+      readFileSync(checksumPath, 'utf8'),
+      path.basename(file),
+      checksumPath,
+    );
+    actual = await sha256File(file);
+  } catch (error) {
+    usageError(error.message);
+  }
+  if (actual !== expected) {
+    console.error(`${label}: FAIL expected ${expected}, got ${actual}`);
+    console.error('Release verification failed.');
+    process.exit(1);
+  }
+  console.log(`${label}: PASS sha256:${actual}`);
 }
 
-let actualChecksum;
-try {
-  actualChecksum = await sha256File(appImage);
-} catch (error) {
-  usageError(`could not read ${appImage}: ${error.message}`);
+await checkFile(appImage, checksumPath, 'Checksum');
+
+if (options.metadata) {
+  requireFile(options.metadata, 'update metadata');
+  let metadata;
+  try {
+    const { load, JSON_SCHEMA } = await import('js-yaml');
+    metadata = load(readFileSync(options.metadata, 'utf8'), { schema: JSON_SCHEMA });
+  } catch (error) {
+    usageError(`cannot read update metadata: ${error.message}`);
+  }
+  const name = path.basename(appImage);
+  const hash = createHash('sha512');
+  for await (const chunk of createReadStream(appImage)) hash.update(chunk);
+  const digest = hash.digest('base64');
+  const file = metadata?.files?.[0];
+  if (
+    typeof metadata?.version !== 'string' ||
+    name !== `Loom-${metadata.version}.AppImage` ||
+    metadata.path !== name ||
+    metadata.sha512 !== digest ||
+    !Array.isArray(metadata.files) ||
+    metadata.files.length !== 1 ||
+    file?.url !== name ||
+    file.sha512 !== digest ||
+    file.size !== statSync(appImage).size
+  ) {
+    console.error(
+      'Update metadata: FAIL (expected the matching Linux AppImage, version, size and SHA-512)',
+    );
+    process.exit(1);
+  }
+  console.log('Update metadata: PASS ' + name);
 }
-if (actualChecksum !== expectedChecksum) {
-  console.error(`Checksum: FAIL expected ${expectedChecksum}, got ${actualChecksum}`);
-  console.error('Release verification failed.');
-  process.exit(1);
-}
-console.log(`Checksum: PASS sha256:${actualChecksum}`);
 
 let signaturePath = options.signature ? path.resolve(options.signature) : null;
 if (signaturePath) {
@@ -338,6 +368,13 @@ if (signaturePath && options.publicKey) {
 const sbomPath = findSbom(appImage, options.sbom);
 if (sbomPath) {
   console.log(`SBOM: ${sbomPath}`);
+  const sidecar = `${sbomPath}.sha256`;
+  if (options.sbom || existsSync(sidecar)) {
+    requireFile(sidecar, 'SBOM checksum');
+    await checkFile(sbomPath, sidecar, 'SBOM checksum');
+  } else {
+    console.log('SBOM checksum: SKIP (no .sha256 file)');
+  }
 } else {
   console.log('SBOM: not present (optional)');
 }

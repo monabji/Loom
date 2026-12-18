@@ -5,7 +5,7 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   e2e:
@@ -14,6 +14,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 26.7.0
@@ -37,10 +39,12 @@ jobs:
     needs: e2e
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: 26.7.0
@@ -50,6 +54,8 @@ jobs:
       - name: Verify tag matches package version
         run: |
           node -e "const p=require('./package.json'); const tag=process.env.GITHUB_REF_NAME; if (tag !== 'v'+p.version) { console.error('Tag '+tag+' does not match package version v'+p.version); process.exit(1) }"
+      - name: Use the tagged commit timestamp
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
       - run: npm run check
       - run: npm run package:appimage
       - name: Write checksum
@@ -61,8 +67,10 @@ jobs:
           node scripts/sbom.mjs --output release/loom-sbom.spdx.json
           (cd release && sha256sum loom-sbom.spdx.json > loom-sbom.spdx.json.sha256)
       - name: Sign AppImage (optional)
-        if: env.RELEASE_SIGNING_KEY != ''
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
+          if [[ -z "$RELEASE_SIGNING_KEY" ]]; then exit 0; fi
           version="${GITHUB_REF_NAME#v}"
           key="$(mktemp)"
           trap 'rm -f "$key"' EXIT
@@ -70,7 +78,20 @@ jobs:
           chmod 600 "$key"
           openssl pkeyutl -sign -inkey "$key" -rawin -in "release/Loom-${version}.AppImage" -out "release/Loom-${version}.AppImage.sig"
           openssl pkey -in "$key" -pubout -out release/loom-release-public.pem
-          sha256sum release/loom-release-public.pem >> "release/Loom-${version}.AppImage.sha256"
+      - name: Verify release files before upload
+        run: |
+          image="release/Loom-${GITHUB_REF_NAME#v}.AppImage"
+          args=()
+          if [[ -f "$image.sig" ]]; then
+            args+=(--signature "$image.sig" --public-key release/loom-release-public.pem)
+          fi
+          node scripts/verify-release.mjs "$image" --metadata release/latest-linux.yml --sbom release/loom-sbom.spdx.json "${args[@]}"
+          (cd release && sha256sum -c "${image##*/}.sha256" && sha256sum -c loom-sbom.spdx.json.sha256)
+          test -s release/linux-unpacked/resources/notices/npm/lazy-val/LICENSE
+          test -s release/linux-unpacked/resources/notices/npm/ms/license.md
+          test -s release/linux-unpacked/resources/notices/npm/dictionary-en/license
+          test -s release/linux-unpacked/resources/notices/npm/pdf-lib/LICENSE.md
+          test -s release/linux-unpacked/resources/notices/npm/@opencode-ai/sdk/LICENSE
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -90,11 +111,67 @@ jobs:
           if [ -f "release/Loom-${version}.AppImage.sig" ]; then
             assets+=( "release/Loom-${version}.AppImage.sig" release/loom-release-public.pem )
           fi
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" "${assets[@]}" --clobber
+          gh release create "$GITHUB_REF_NAME" --verify-tag \
+            --title "Loom $GITHUB_REF_NAME" \
+            "${notes[@]}" \
+            "${assets[@]}"
+
+  windows:
+    name: Build and upload Windows installer
+    needs: release
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26.7.0
+          cache: npm
+      - run: npm install --global npm@11.19.0
+        shell: bash
+      - run: npm ci
+        shell: bash
+      - name: Verify tag matches package version
+        shell: bash
+        run: |
+          node -e "const p=require('./package.json'); const tag=process.env.GITHUB_REF_NAME; if (tag !== 'v'+p.version) { console.error('Tag '+tag+' does not match package version v'+p.version); process.exit(1) }"
+      - name: Use the tagged commit timestamp
+        shell: bash
+        run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
+      - run: npm run check
+        shell: bash
+      - name: Build Windows installer
+        shell: bash
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          if [[ -n "$CSC_LINK" && -n "$CSC_KEY_PASSWORD" ]]; then
+            npm run package:windows:signed
           else
-            gh release create "$GITHUB_REF_NAME" \
-              --title "Loom $GITHUB_REF_NAME" \
-              "${notes[@]}" \
-              "${assets[@]}"
+            npm run package:windows
           fi
+      - name: Checksum and verify installer
+        shell: bash
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          file="release/Loom-Setup-${version}-x64.exe"
+          test -s "$file"
+          test -s "release/win-unpacked/resources/toolchain/TinyTeX/bin/windows/synctex.exe"
+          test -s "release/win-unpacked/resources/toolchain/TexLab-LICENSE.txt"
+          hash="$(certutil -hashfile "$file" SHA256 | sed -n '2p' | tr -d ' \r' | tr 'A-F' 'a-f')"
+          printf '%s  %s\n' "$hash" "$(basename "$file")" > "${file}.sha256"
+          node scripts/verify-release.mjs "$file"
+      - name: Upload installer to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          gh release upload "$GITHUB_REF_NAME" \
+            "release/Loom-Setup-${version}-x64.exe" \
+            "release/Loom-Setup-${version}-x64.exe.sha256"

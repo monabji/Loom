@@ -13,9 +13,9 @@ Loom is a desktop editor for writing LaTeX papers. Edit your text on the left an
 
 ## Try Loom
 
-The download is for **Linux on x86_64**. Loom has been tested on Omarchy but not on Windows or macOS.
+The published 0.3.0 release is for **Linux x86_64**. Local builds from this source tree bundle a basic TeX toolchain in the AppImage and can produce an unsigned **Windows x64 installer preview**; the release workflow builds and uploads one, but no published release includes a Windows installer yet — check the assets for your version. See [installation and Windows signing](docs/INSTALL.md). Native Windows validation is pending.
 
-To preview a PDF, install LaTeX on your computer. You’ll need `latexmk` and a compiler such as `pdflatex`. Both are available in TeX Live. You don’t need a Loom account or an AI assistant.
+For the older published AppImage or a development build, install LaTeX on your computer. You’ll need `latexmk` and a compiler such as `pdflatex`. Both are available in TeX Live. You don’t need a Loom account or an AI assistant.
 
 1. Save the `.AppImage` file and its matching `.sha256` file from the [latest release](https://github.com/monabji/Loom/releases/latest) in the same folder.
 2. Open a terminal in that folder. These commands check the download and start Loom. Set `version` to match the file you downloaded.
@@ -29,7 +29,11 @@ To preview a PDF, install LaTeX on your computer. You’ll need `latexmk` and a 
 
 3. Choose **Try a sample paper** and edit a sentence. The PDF updates when you pause typing. To work on your own paper, choose **Open folder**.
 
+Open the folder for one paper. Loom scans up to 2,000 files and 32 MiB of indexed content. Editable text files are limited to 8 MiB each. Back up edited samples before removing Loom's application data. See [export and recovery](docs/EXIT-PATH.md).
+
 ## Work on a paper
+
+- **Check the PDF.** Press `Ctrl+Shift+B` to build manually. If prompted, choose the main document. Double-click a spot in the PDF to jump to its source when SyncTeX is available.
 
 - **Cite a source.** Search arXiv or your bibliography and insert a citation without leaving the editor.
 - **Check your draft.** Press `Ctrl+Shift+M` to open [Manuscript Studio](docs/MANUSCRIPT-STUDIO.md). Check spelling offline, find missing references and see word counts by section.
