@@ -974,7 +974,7 @@ test('sidebar upload imports a source file and attaches it to the agent request'
   await writeFile(sourceFile, pdf);
   await stubNativeOpenDialog([sourceFile]);
   await page.getByRole('button', { name: 'Upload files for the agent', exact: true }).click();
-  const chip = page.getByRole('button', { name: /Remove attached file loom-import-.*\.pdf/ });
+  const chip = page.getByRole('button', { name: 'Remove attached file sidebar-reference.pdf' });
   await expect(chip).toBeVisible();
   const name = (await chip.getAttribute('aria-label'))!.replace('Remove attached file ', '');
   expect(await readFile(join(root, name))).toEqual(pdf);
@@ -993,7 +993,7 @@ test('picker copies outside images and retains project files in a mixed selectio
   await stubNativeOpenDialog([join(root, 'main.tex'), external]);
   await page.getByRole('button', { name: 'Attach paper files or images' }).click();
   await expect(page.getByRole('button', { name: 'Remove attached file main.tex' })).toBeVisible();
-  const chip = page.getByRole('button', { name: /Remove attached file loom-import-.*\.png/ });
+  const chip = page.getByRole('button', { name: 'Remove attached file outside.png' });
   await expect(chip).toBeVisible();
   const tray = page.getByRole('group', { name: 'Attachments to send' });
   await expect(tray.locator('img')).toBeVisible();
@@ -1035,9 +1035,9 @@ test('picker copies outside reference PDFs and Markdown files and sends their pa
   await connect();
   await stubNativeOpenDialog([pdfSource, markdownSource]);
   await page.getByRole('button', { name: 'Attach paper files or images' }).click();
-  const pdfChip = page.getByRole('button', { name: /Remove attached file loom-import-.*\.pdf/ });
+  const pdfChip = page.getByRole('button', { name: 'Remove attached file reference.pdf' });
   const markdownChip = page.getByRole('button', {
-    name: /Remove attached file loom-import-.*\.md/,
+    name: 'Remove attached file notes.md',
   });
   await expect(pdfChip).toBeVisible();
   await expect(markdownChip).toBeVisible();
@@ -1091,9 +1091,9 @@ test('picker attaches inside-paper data files and copies outside CSV and spreads
   await writeFile(sheetSource, sheet);
   await stubNativeOpenDialog([csvSource, sheetSource]);
   await page.getByRole('button', { name: 'Attach paper files or images' }).click();
-  const csvChip = page.getByRole('button', { name: /Remove attached file loom-import-.*\.csv/ });
+  const csvChip = page.getByRole('button', { name: 'Remove attached file results.csv' });
   const sheetChip = page.getByRole('button', {
-    name: /Remove attached file loom-import-.*\.xlsx/,
+    name: 'Remove attached file outside-measurements.xlsx',
   });
   await expect(csvChip).toBeVisible();
   await expect(sheetChip).toBeVisible();
@@ -1126,13 +1126,11 @@ test('picker reports a partial import without attaching an unimported file', asy
   await writeFile(invalid, 'not an image');
   await stubNativeOpenDialog([first, invalid]);
   await page.getByRole('button', { name: 'Attach paper files or images' }).click();
-  await expect(page.getByRole('alert')).toContainText('Already copied: loom-import-');
-  await expect(page.getByRole('button', { name: /Remove attached file loom-import/ })).toHaveCount(
-    0,
-  );
-  const imports = (await readdir(root)).filter((name) => name.startsWith('loom-import-'));
-  expect(imports).toHaveLength(1);
-  expect(await readFile(join(root, imports[0]))).toEqual(bytes);
+  await expect(page.getByRole('alert')).toContainText('Already copied: first.png');
+  await expect(
+    page.getByRole('button', { name: 'Remove attached file first.png' }),
+  ).toHaveCount(0);
+  expect(await readFile(join(root, 'first.png'))).toEqual(bytes);
   expect(await readFile(invalid, 'utf8')).toBe('not an image');
 });
 

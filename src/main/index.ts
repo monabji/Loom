@@ -19,7 +19,6 @@ import {
   type IpcMainInvokeEvent,
 } from 'electron';
 import { basename, extname, isAbsolute, join, relative, sep } from 'node:path';
-import { randomUUID } from 'node:crypto';
 import { rendererEntry, rendererRecovery } from './renderer-policy';
 import {
   channels,
@@ -963,20 +962,19 @@ if (!locked) {
           );
         const paths: string[] = [],
           imported: string[] = [];
+        const occupiedPaths = new Set(current.value.files.map((file) => file.path.toLowerCase()));
         for (const choice of choices) {
           if (!choice.outside) {
             paths.push(choice.path);
             continue;
           }
-          const extension = extname(choice.source).slice(1).toLowerCase();
-          const label =
-            Array.from(
-              basename(choice.source, extname(choice.source)).replace(/[^\p{L}\p{N}_-]+/gu, '-'),
-            )
-              .slice(0, 36)
-              .join('')
-              .replace(/^-+|-+$/g, '') || 'reference';
-          const path = `loom-import-${randomUUID().replace(/-/g, '').slice(0, 12)}-${label}.${extension}`;
+          const name = basename(choice.source);
+          const extension = extname(name);
+          const stem = name.slice(0, name.length - extension.length);
+          let path = name;
+          for (let suffix = 2; occupiedPaths.has(path.toLowerCase()); suffix++)
+            path = `${stem} (${suffix})${extension}`;
+          occupiedPaths.add(path.toLowerCase());
           const result = await service.project({
             type: imageMime(choice.source) ? 'native-import-image' : 'native-import-file',
             projectId: input.data.projectId,
