@@ -143,6 +143,7 @@ export const recentProjectSchema = z
     path: z.string().min(1).max(4096),
     lastOpened: z.number().nonnegative(),
     available: z.boolean(),
+    excerpt: z.string().max(2400).optional(),
   })
   .strict();
 export type RecentProject = z.infer<typeof recentProjectSchema>;

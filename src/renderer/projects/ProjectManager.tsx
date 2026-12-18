@@ -1,9 +1,33 @@
+import { thumbnail } from './thumbnail';
 import { LoomLogo } from '../ui/LoomLogo';
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import type { ProjectChoice, RecentProject } from '../../contracts/project';
 import { ActionMenu } from '../ui/ActionMenu';
 import { Icon } from '../ui/Icon';
 import { EmptyState, IconButton, Modal } from '../ui/primitives';
+
+function PaperCover(props: { entry: RecentProject }) {
+  const [image, setImage] = createSignal<string>();
+  onMount(() => {
+    void thumbnail(props.entry.id)
+      .then((value) => setImage(value))
+      .catch(() => {});
+  });
+  const [title, body] = props.entry.excerpt?.split('\n') ?? [];
+  return (
+    <Show
+      when={image()}
+      fallback={
+        <span class="paper-excerpt" title="Source preview">
+          <strong>{title || props.entry.name}</strong>
+          <span>{body || 'No preview yet'}</span>
+        </span>
+      }
+    >
+      {(src) => <img src={src()} alt="" title="Last previewed PDF · Page 1" />}
+    </Show>
+  );
+}
 
 export function ProjectManager(props: {
   pending: boolean;
@@ -124,6 +148,7 @@ export function ProjectManager(props: {
         );
         return;
       }
+      if (operation.type === 'delete') void thumbnail(operation.entry.id, null).catch(() => {});
       setEditing(null);
       await refresh();
     } catch {
@@ -350,7 +375,12 @@ export function ProjectManager(props: {
                         aria-label={`Open ${entry.name}`}
                       >
                         <span class="library-document" aria-hidden="true">
-                          <Icon name="fileText" size={30} />
+                          <Show
+                            when={view() === 'grid' && entry.available}
+                            fallback={<Icon name="fileText" size={30} />}
+                          >
+                            <PaperCover entry={entry} />
+                          </Show>
                         </span>
                         <span class="library-project-info">
                           <strong>{entry.name}</strong>

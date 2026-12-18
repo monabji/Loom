@@ -1,3 +1,4 @@
+import { cacheCover } from '../projects/thumbnail';
 import { createEffect, createMemo, createSignal, onCleanup, onMount, For, Show } from 'solid-js';
 import {
   GlobalWorkerOptions,
@@ -52,6 +53,7 @@ export function PdfViewer(props: {
   let rememberedScroll = props.position.scroll;
   let selectedPoint: { x: number; y: number; page: number } | null = null;
   let generation = 0;
+  let cachedBuild = '';
   const canMap = () =>
     !loading() &&
     !rendering() &&
@@ -180,6 +182,15 @@ export function PdfViewer(props: {
         });
         await Promise.all([render.promise, layer.render()]);
         if (disposed) return;
+        if (
+          number === 1 &&
+          loadedBuild() &&
+          loadedBuild() !== cachedBuild &&
+          loadedBuild() === props.latex.state()?.successful?.id
+        ) {
+          cachedBuild = loadedBuild();
+          cacheCover(props.latex.state()!.projectId, surface);
+        }
         setRendering(false);
         if (target && target.buildId === loadedBuild() && target.page === number)
           scroller.scrollTop = Math.max(0, target.y * scale - scroller.clientHeight * 0.35);

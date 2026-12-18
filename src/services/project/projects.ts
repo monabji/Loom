@@ -532,7 +532,11 @@ export class ProjectService {
         } catch {
           /* Keep missing projects visible. */
         }
-        return { ...entry, available };
+        return {
+          ...entry,
+          available,
+          excerpt: available ? this.store.paperExcerpt(entry.path) : undefined,
+        };
       }),
     );
   }

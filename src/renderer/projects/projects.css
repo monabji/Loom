@@ -427,3 +427,45 @@
     animation: none !important;
   }
 }
+
+.library-grid {
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+}
+.library-grid .library-document {
+  width: 135px;
+  height: 176px;
+  overflow: hidden;
+  background: white;
+  color: #202124;
+  border-radius: 3px;
+  box-shadow: 0 4px 14px #0002;
+}
+.library-document img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.paper-excerpt {
+  display: block;
+  align-self: stretch;
+  width: 100%;
+  padding: 18px 14px 12px;
+  overflow: hidden;
+  font:
+    5px/1.35 Georgia,
+    serif;
+  text-align: justify;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.paper-excerpt strong {
+  display: block;
+  text-align: center;
+  margin: 0 0 9px;
+  font:
+    600 8px/1.2 Georgia,
+    serif;
+}
+.library-grid .library-project:hover .library-document {
+  border-color: var(--focus);
+}

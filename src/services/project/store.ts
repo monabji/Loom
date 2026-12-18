@@ -137,6 +137,29 @@ export class MetadataStore {
     }
   }
 
+  paperExcerpt(project: string): string | undefined {
+    const row = this.db
+      .prepare(
+        `
+      SELECT path, substr(content,1,16000) AS source FROM file_index
+      WHERE project=? AND path LIKE '%.tex' AND length(content)>0
+      ORDER BY instr(substr(content,1,16000),'\\begin{document}')>0 DESC,
+        lower(path)='main.tex' DESC, length(path),path LIMIT 1
+    `,
+      )
+      .get(project) as { path: string; source: string } | undefined;
+    if (!row) return;
+    const source = row.source.replace(/%[^\n]*/g, '');
+    const title = source.match(/\\title\s*\{([^{}]*)\}/)?.[1] ?? '';
+    const body = source.split('\\begin{document}').pop() ?? '';
+    const clean = (text: string) =>
+      text
+        .replace(/\\(?:begin|end|label|includegraphics|input|include)\s*\{[^}]*\}/g, ' ')
+        .replace(/\\[a-zA-Z]+\*?(?:\[[^\]]*\])?|[{}$]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
+    return (clean(title).slice(0, 140) + '\n' + clean(body)).slice(0, 2400);
+  }
   indexCount(project: string): number {
     return (
       this.db.prepare('SELECT COUNT(*) AS n FROM file_index WHERE project=?').get(project) as {
