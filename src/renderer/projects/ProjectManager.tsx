@@ -317,14 +317,14 @@ export function ProjectManager(props: {
                 </button>
               </div>
               <div class="first-run-checklist">
-                <strong>Before you begin</strong>
+                <strong>Get started</strong>
                 <ol>
-                  <li>Try the sample paper or open the folder containing your main .tex file.</li>
+                  <li>Try a sample paper, start a project, or open or import one of your own.</li>
+                  <li>Create a PDF from your workspace. Some papers may need extra setup.</li>
                   <li>
-                    Try creating a PDF. New packaged builds bundle a basic TeX toolchain; the
-                    published 0.3.0 AppImage needs a separate TeX installation.
+                    Connect an assistant for writing help. Your text is sent to the provider you
+                    choose.
                   </li>
-                  <li>Optional assistants can send your text to their providers.</li>
                 </ol>
               </div>
             </EmptyState>
