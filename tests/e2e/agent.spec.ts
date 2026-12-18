@@ -973,7 +973,8 @@ test('sidebar upload imports a source file and attaches it to the agent request'
   const sourceFile = join(directory, 'sidebar-reference.pdf');
   await writeFile(sourceFile, pdf);
   await stubNativeOpenDialog([sourceFile]);
-  await page.getByRole('button', { name: 'Upload files for the agent', exact: true }).click();
+  await page.getByRole('button', { name: 'Project file options', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Upload files for the agent', exact: true }).click();
   const chip = page.getByRole('button', { name: 'Remove attached file sidebar-reference.pdf' });
   await expect(chip).toBeVisible();
   const name = (await chip.getAttribute('aria-label'))!.replace('Remove attached file ', '');

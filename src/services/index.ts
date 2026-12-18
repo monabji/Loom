@@ -737,6 +737,7 @@ port.on('message', (event: { data: unknown }) => {
               'import-image',
               'native-import-image',
               'native-import-file',
+              'create-folder',
               'rename-project',
               'delete-project',
               'rename',

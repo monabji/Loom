@@ -86,6 +86,7 @@ export class ProjectService {
   onProjectChanged?: () => void;
   private root = '';
   private loadedId = '';
+  private folders: string[] = [];
   private project: Project | null = null;
   private documents = new Map<string, Y.Doc>();
   private queue: Promise<unknown> = Promise.resolve();
@@ -297,13 +298,17 @@ export class ProjectService {
     const signature = (stat: Awaited<ReturnType<typeof statFile>>) =>
       `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeNs}:${stat.ctimeNs}:${stat.mode}`;
     const files: Array<{ path: string; key: string }> = [];
+    const folders: string[] = [];
     const walk = async (dir: string) => {
       for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
         if (reservedSegment(entry.name)) continue;
         const path = join(dir, entry.name);
         if (entry.isSymbolicLink()) continue;
-        if (entry.isDirectory()) await walk(path);
-        else if (entry.isFile()) {
+        if (entry.isDirectory()) {
+          const key = relative(this.root, path).split(sep).join('/');
+          if (relativePath.safeParse(key).success) folders.push(key);
+          await walk(path);
+        } else if (entry.isFile()) {
           if (files.length >= 2000)
             throw new Error('This pilot supports up to 2,000 project files.');
           files.push({ path, key: relative(this.root, path).split(sep).join('/') });
@@ -399,6 +404,7 @@ export class ProjectService {
       if (result.signature)
         cache.set(files[i].key, { signature: result.signature, file: result.file });
     }
+    this.folders = folders.sort();
     this.scanCache = cache;
     return found;
   }
@@ -454,6 +460,7 @@ export class ProjectService {
       project: this.project,
       documents: this.documents,
       loadedId: this.loadedId,
+      folders: this.folders,
       scanCache: this.scanCache,
       indexed: this.indexed,
     };
@@ -508,6 +515,7 @@ export class ProjectService {
       this.project = previous.project;
       this.documents = previous.documents;
       this.loadedId = previous.loadedId;
+      this.folders = previous.folders;
       this.scanCache = previous.scanCache;
       this.indexed = previous.indexed;
       throw error;
@@ -720,20 +728,23 @@ export class ProjectService {
       throw new Error('Choose a location inside the open project folder.');
     return this.command({ type: 'create', path: relative(this.root, target).split(sep).join('/') });
   }
-  private async saveImage(projectId: string, path: string, bytes: Buffer) {
+  private async saveImage(projectId: string, path: string, bytes: Buffer, nativeImport = false) {
     if (this.project?.id !== projectId)
       throw new Error('The open paper changed. Choose the image again.');
     const mime = imageMime(path);
     if (!mime || bytes.length > 10 * 1024 * 1024 || !imageBytesMatch(mime, bytes))
       throw new Error('Choose a PNG, JPEG, GIF or WebP image of at most 10 MiB.');
-    return this.publishImportedFile(path, bytes);
+    return this.publishImportedFile(path, bytes, nativeImport);
   }
   /** Write a new project file atomically; imported files never overwrite paper files. */
-  private async publishImportedFile(path: string, bytes: Buffer) {
+  private async publishImportedFile(path: string, bytes: Buffer, nativeImport: boolean) {
     const target = await this.safe(path);
-    if (dirname(target) !== this.root)
+    if (
+      dirname(target) !== this.root &&
+      (!nativeImport || !this.folders.includes(path.slice(0, path.lastIndexOf('/'))))
+    )
       throw new Error('Imported files must be saved in the paper folder.');
-    const temporary = join(this.root, `.loom-save-${randomUUID()}`);
+    const temporary = join(dirname(target), `.loom-save-${randomUUID()}`);
     let file: Awaited<ReturnType<typeof fs.open>> | undefined;
     try {
       file = await fs.open(temporary, 'wx');
@@ -742,7 +753,7 @@ export class ProjectService {
       await file.close();
       file = undefined;
       await fs.link(temporary, target);
-      const directory = await fs.open(this.root, 'r');
+      const directory = await fs.open(dirname(target), 'r');
       try {
         await directory.sync();
       } finally {
@@ -781,7 +792,7 @@ export class ProjectService {
         after.ctimeMs !== before.ctimeMs
       )
         throw new Error('The selected image changed while it was being copied. Choose it again.');
-      return await this.saveImage(projectId, path, buffer.subarray(0, offset));
+      return await this.saveImage(projectId, path, buffer.subarray(0, offset), true);
     } finally {
       await file.close();
     }
@@ -815,7 +826,7 @@ export class ProjectService {
         after.ctimeMs !== before.ctimeMs
       )
         throw new Error('The selected file changed while it was being copied. Choose it again.');
-      return await this.publishImportedFile(path, buffer.subarray(0, offset));
+      return await this.publishImportedFile(path, buffer.subarray(0, offset), true);
     } finally {
       await file.close();
     }
@@ -1309,6 +1320,17 @@ export class ProjectService {
     }
     if (command.type === 'import-image') {
       return this.saveImage(command.projectId, command.path, Buffer.from(command.data, 'base64'));
+    } else if (command.type === 'create-folder') {
+      this.assertProject(command.projectId);
+      const target = await this.safe(command.path);
+      try {
+        await fs.mkdir(target);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST')
+          throw new Error('A file or folder with this name already exists.');
+        throw error;
+      }
+      await this.refresh(true);
     } else if (command.type === 'create') {
       const path = await this.safe(command.path);
       await fs.mkdir(dirname(path), { recursive: true });
@@ -1955,6 +1977,7 @@ export class ProjectService {
     return hash(
       JSON.stringify([
         p.id,
+        this.folders,
         p.rootId,
         p.files.map((file) => [
           file.id,
@@ -1976,6 +1999,7 @@ export class ProjectService {
       name: p.name,
       rootId: p.rootId,
       preferences: p.preferences,
+      folders: this.folders,
       workspaceRevision: this.workspaceRevision(),
       sourceRevision: hash(
         JSON.stringify([

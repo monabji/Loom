@@ -1,3 +1,5 @@
+import { externalReferenceExtension } from '../../domain/attachments';
+import { imageMime } from '../../domain/images';
 import type { LatexWorkspace } from '../latex/workspace';
 import {
   type JSX,
@@ -30,6 +32,7 @@ export function ProjectPanel(props: {
   chats?: JSX.Element;
   onNewChat?: () => void;
   onUpload?: () => void;
+  onAttach?: (path: string) => void;
   latex?: LatexWorkspace;
   onNavigate?: () => void;
   onSettings?: () => void;
@@ -62,6 +65,15 @@ export function ProjectPanel(props: {
   const [outlineOpen, setOutlineOpen] = createSignal(true);
   const [recoveryOpen, setRecoveryOpen] = createSignal(false);
   const [recoveryError, setRecoveryError] = createSignal('');
+  const [folderParent, setFolderParent] = createSignal<string | null>(null);
+  const [folderName, setFolderName] = createSignal('');
+  const [sourceNotice, setSourceNotice] = createSignal('');
+  const projectId = createMemo(() => w.project()?.id);
+  createEffect(() => {
+    projectId();
+    setSourceNotice('');
+    setFolderParent(null);
+  });
   const [agentInfo, setAgentInfo] = createSignal(false);
   const [collapsed, setCollapsed] = createSignal(new Set<string>());
   let searchInput!: HTMLInputElement;
@@ -77,6 +89,9 @@ export function ProjectPanel(props: {
       .join('|'),
   );
   // Primitive keys preserve row focus across one-second project snapshots.
+  const folders = createMemo(() => w.project()?.folders ?? [], [], {
+    equals: (a, b) => a.length === b.length && a.every((v, i) => v === b[i]),
+  });
   const entries = createMemo(() => {
     treeKey();
     const map = untrack(files);
@@ -85,6 +100,9 @@ export function ProjectPanel(props: {
       if (!result.has(directory)) result.set(directory, new Set());
       result.get(directory)!.add(key);
     };
+    for (const folder of folders()) {
+      add(folder.slice(0, Math.max(0, folder.lastIndexOf('/'))), 'folder:' + folder);
+    }
     for (const file of map.values()) {
       if (file.deleted) continue;
       const parts = file.path.split('/');
@@ -135,9 +153,76 @@ export function ProjectPanel(props: {
     setPath(file.path);
     setFormError('');
   }
+  function startFolder(parent = '') {
+    setFolderName('');
+    setFormError('');
+    setFolderParent(parent);
+  }
+  async function createFolder() {
+    const projectId = w.project()?.id;
+    const parent = folderParent();
+    const name = folderName().trim();
+    if (!projectId || busy() || parent === null) return;
+    const path = parent ? parent + '/' + name : name;
+    if (!name || /[\\/:*?"<>|\x00-\x1f]/.test(name) || !relativePath.safeParse(path).success) {
+      setFormError('Enter a folder name without slashes or special characters.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await w.command({ type: 'create-folder', projectId, path });
+      if (!result?.ok) {
+        setFormError(result?.error.message ?? 'Save your changes and try again.');
+        return;
+      }
+      w.search.clear();
+      setCollapsed((old) => new Set([...old].filter((item) => item !== parent && item !== path)));
+      setFolderParent(null);
+      requestAnimationFrame(() => document.getElementById(formId + '-' + path)?.focus());
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function addSources(directory?: string) {
+    const projectId = w.project()?.id;
+    if (!window.loom || !projectId || busy()) return;
+    setSourceNotice('');
+    setBusy(true);
+    try {
+      const result = await window.loom.chooseAttachments({
+        projectId,
+        addSources: true,
+        directory,
+      });
+      if (w.project()?.id !== projectId || (result.ok && result.value.cancelled)) return;
+      const refreshed = await w.command({ type: 'refresh' });
+      if (!result.ok) {
+        setSourceNotice(result.error.message);
+        return;
+      }
+      if (!refreshed?.ok) {
+        setSourceNotice('Refresh the project to see the selected files.');
+        return;
+      }
+      w.search.clear();
+      const count = result.value.imported ?? 0;
+      if (directory && count)
+        setCollapsed((old) => new Set([...old].filter((item) => item !== directory)));
+      setSourceNotice(
+        count === 0
+          ? 'These files are already in your project.'
+          : count === 1 && result.value.paths.length === 1
+            ? 'Added ' + result.value.paths[0]
+            : 'Added ' + count + (count === 1 ? ' source' : ' sources') + ' to the project.',
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
   async function createFile(directory?: string) {
     const id = await w.newFile(directory);
     if (id) {
+      w.search.clear();
       props.onNavigate?.();
       await w.locate(id, 0);
     }
@@ -172,6 +257,19 @@ export function ProjectPanel(props: {
     const initial = files().get(row.id)!;
     const file = () => files().get(row.id) ?? initial;
     const actions = (): MenuAction[] => [
+      {
+        label: 'Attach to chat',
+        icon: 'chat',
+        disabled:
+          !props.onAttach ||
+          file().conflict ||
+          !(
+            file().diskKind === 'text' ||
+            imageMime(file().path) ||
+            externalReferenceExtension(file().path)
+          ),
+        run: () => props.onAttach?.(file().path),
+      },
       {
         label: 'Rename / move',
         icon: 'edit',
@@ -247,6 +345,7 @@ export function ProjectPanel(props: {
                     <div class="folder-entry">
                       <button
                         class="folder-row"
+                        id={formId + '-' + directory}
                         aria-label={`Folder ${directory}`}
                         aria-expanded={!collapsed().has(directory)}
                         onClick={() =>
@@ -271,6 +370,27 @@ export function ProjectPanel(props: {
                         icon="plus"
                         disabled={w.pending()}
                         onClick={() => void createFile(directory)}
+                      />
+                      <ActionMenu
+                        label={'Folder actions for ' + directory}
+                        disabled={w.pending() || busy()}
+                        actions={[
+                          {
+                            label: 'Add sources',
+                            icon: 'upload',
+                            run: () => void addSources(directory),
+                          },
+                          {
+                            label: 'New file',
+                            icon: 'filePlus',
+                            run: () => void createFile(directory),
+                          },
+                          {
+                            label: 'New folder',
+                            icon: 'folder',
+                            run: () => startFolder(directory),
+                          },
+                        ]}
                       />
                     </div>
                     <Show when={!collapsed().has(directory)}>
@@ -326,21 +446,15 @@ export function ProjectPanel(props: {
           >
             <Icon name="search" />
           </button>
-          <IconButton
-            label="Upload files for the agent"
-            icon="plus"
-            disabled={w.pending() || !props.onUpload}
-            onClick={() => props.onUpload?.()}
-          />
-          <IconButton
-            label="New file"
-            icon="filePlus"
-            disabled={w.pending()}
-            onClick={() => void createFile()}
-          />
           <ActionMenu
             label="Project file options"
             actions={[
+              {
+                label: 'Upload files for the agent',
+                icon: 'upload',
+                disabled: w.pending() || !props.onUpload,
+                run: () => props.onUpload?.(),
+              },
               {
                 label: `Deleted files (${deleted().length})`,
                 icon: 'restore',
@@ -384,6 +498,39 @@ export function ProjectPanel(props: {
           )
         }
       >
+        <div class="file-create-actions">
+          <button
+            class="add-sources"
+            disabled={busy() || w.pending()}
+            onClick={() => void addSources()}
+            title="Copy documents, references, images or data into this project"
+          >
+            <Icon name="upload" size={16} />
+            Add sources
+          </button>
+          <IconButton
+            label="New file"
+            icon="filePlus"
+            disabled={busy() || w.pending()}
+            onClick={() => void createFile()}
+          />
+          <IconButton
+            label="New folder"
+            icon="folderPlus"
+            disabled={busy() || w.pending()}
+            onClick={() => startFolder()}
+          />
+        </div>
+        <Show when={sourceNotice()}>
+          <div class="source-notice" role="status">
+            <span>{sourceNotice()}</span>
+            <IconButton
+              icon="close"
+              label="Dismiss source notice"
+              onClick={() => setSourceNotice('')}
+            />
+          </div>
+        </Show>
         <Show when={searchOpen()}>
           <div class="search-field project-search-field">
             <Icon name="search" size={15} />
@@ -434,7 +581,7 @@ export function ProjectPanel(props: {
                 fallback={
                   <div class="sidebar-empty">
                     <p>No files yet</p>
-                    <span>Use + to upload source files or the file icon to create one.</span>
+                    <span>Add a source or create your first file above.</span>
                   </div>
                 }
               >
@@ -551,6 +698,53 @@ export function ProjectPanel(props: {
           </Show>
         </section>
       </Show>
+      <Modal
+        open={folderParent() !== null}
+        title="New folder"
+        initialFocus="input"
+        onClose={() => {
+          if (!busy()) setFolderParent(null);
+        }}
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void createFolder();
+          }}
+        >
+          <label class="form-field">
+            Folder name
+            <input
+              placeholder="References"
+              value={folderName()}
+              disabled={busy()}
+              onInput={(e) => {
+                setFolderName(e.currentTarget.value);
+                setFormError('');
+              }}
+            />
+          </label>
+          <p class="help-text">Inside {folderParent() || w.project()?.name}</p>
+          <Show when={formError()}>
+            <p class="inline-error" role="alert">
+              {formError()}
+            </p>
+          </Show>
+          <div class="modal-actions">
+            <button
+              type="button"
+              class="secondary-button"
+              disabled={busy()}
+              onClick={() => setFolderParent(null)}
+            >
+              Cancel
+            </button>
+            <button class="primary-button" disabled={busy() || !folderName().trim()}>
+              Create folder
+            </button>
+          </div>
+        </form>
+      </Modal>
       <Modal
         open={operation() !== null}
         title={operation()?.type === 'delete' ? 'Delete file' : 'Rename or move file'}

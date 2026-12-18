@@ -109,6 +109,8 @@ export type AgentInterrupted = z.infer<typeof agentInterruptedSchema>;
 export const attachmentChoiceSchema = z
   .object({
     projectId: z.string().min(1).max(160),
+    addSources: z.boolean().optional(),
+    directory: relativePath.optional(),
     limit: z.number().int().min(1).max(20).optional(),
   })
   .strict();
@@ -139,6 +141,8 @@ export interface LoomDesktop {
   exportPdf(request: { projectId: string; buildId: string; stale: boolean }): Promise<LatexResult>;
   chooseAttachments(request: {
     projectId: string;
+    addSources?: boolean;
+    directory?: string;
     limit?: number;
   }): Promise<z.infer<typeof attachmentResultSchema>>;
   chooseFile(request: ChooseFileRequest): Promise<ProjectResult>;

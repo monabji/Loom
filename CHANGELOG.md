@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.0.1] - 2026-12-18
+
+### Added
+
+- Added project file creation, source uploads, folder management and clearer file actions.
+- Added a Loom website published through GitHub Pages.
+
+### Improved
+
+- Refined the project sidebar and editor toolbar, including reliable scrolling through open files.
+- Improved project rename and safe project deletion from the manager.
+
 All notable changes to Loom are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [1.0.0] - 2026-12-18

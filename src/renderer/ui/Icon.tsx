@@ -49,6 +49,7 @@ const paths = {
   plus: ['M12 5v14', 'M5 12h14'],
   search: ['M21 21l-5-5', 'M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0'],
   file: ['M6 3h9l4 4v14H6z', 'M9 10h7M9 14h5'],
+  folderPlus: ['M3 7V5h6l2 2h10v13H3z', 'M3 10h18', 'M9.5 15h5M12 12.5v5'],
   folder: ['M3 7V5h6l2 2h10v13H3z', 'M3 10h18'],
   close: ['m6 6 12 12', 'M18 6 6 18'],
   expand: ['M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5'],

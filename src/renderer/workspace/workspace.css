@@ -1087,6 +1087,52 @@ kbd {
 .project-panel .tab-buttons button {
   font-size: 14px;
 }
+.file-create-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 12px;
+}
+.file-create-actions .icon-button {
+  width: 34px;
+  height: 34px;
+  color: var(--text-primary);
+}
+.file-create-actions .add-sources {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-right: 4px;
+  min-height: 34px;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--icon-folder, var(--icon-build)) 13%, var(--surface-sidebar));
+  color: var(--icon-folder, var(--icon-build));
+}
+.file-create-actions .add-sources:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--icon-folder, var(--icon-build)) 22%, var(--surface-sidebar));
+}
+.project-panel svg[data-icon='more'] {
+  stroke-width: 3.2;
+}
+.source-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  margin: 0 2px 8px;
+  padding-left: 8px;
+  background: var(--surface-raised);
+  border-radius: var(--radius-control);
+}
+.source-notice span {
+  max-height: 5em;
+  overflow: auto;
+}
 .project-search-field {
   margin: 0 2px 10px;
   flex-shrink: 0;
@@ -1110,7 +1156,9 @@ kbd {
   padding: 0;
 }
 .file-tree .file-tree {
-  padding-left: 18px;
+  margin-left: 12px;
+  padding-left: 7px;
+  border-left: 1px solid var(--border);
 }
 .file-tree li {
   min-width: 0;
@@ -1134,16 +1182,30 @@ kbd {
 .project-panel .file-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 7px;
   flex: 1;
   min-width: 0;
-  min-height: 40px;
-  padding: 7px 9px;
+  min-height: 34px;
+  font-size: 13px;
+  padding: 5px 6px;
   text-align: left;
 }
 .project-panel .file-row {
   width: auto;
-  padding-left: 13px;
+  padding-left: 8px;
+}
+.folder-row {
+  font-weight: 500;
+}
+.project-panel .file-row > svg[data-icon='fileImage'] {
+  color: var(--icon-appearance, var(--accent-text));
+}
+.project-panel .file-row > svg[data-icon='fileBib'] {
+  color: var(--icon-agent, var(--accent-text));
+}
+.file-entry .file-status[title='Root document'] svg {
+  color: var(--icon-folder, var(--icon-build));
+  fill: currentColor;
 }
 .folder-row:hover,
 .project-panel .file-row:hover {
@@ -1165,17 +1227,16 @@ kbd {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.file-entry > .action-menu-trigger {
-  opacity: 0;
-  flex-shrink: 0;
-  margin-right: 3px;
-}
-.file-entry > .icon-button:not(.action-menu-trigger) {
+.folder-entry > .icon-button,
+.file-entry > .icon-button {
   width: 24px;
   height: 24px;
   flex-shrink: 0;
   padding: 4px;
-  margin-right: 3px;
+  opacity: 0.7;
+}
+.project-panel .file-tree .action-menu-trigger {
+  margin-right: 4px;
 }
 .file-entry > .icon-button:not(.action-menu-trigger) svg {
   width: 14px;
@@ -1184,14 +1245,7 @@ kbd {
 .file-entry > .icon-button:not(.action-menu-trigger):hover:not(:disabled) {
   color: var(--error);
 }
-.folder-entry > .icon-button {
-  opacity: 0.45;
-  margin-right: 3px;
-}
-.file-entry:hover > .action-menu-trigger,
-.file-entry:focus-within > .action-menu-trigger,
-.folder-entry:hover > .icon-button,
-.folder-entry:focus-within > .icon-button {
+.file-tree :is(.folder-entry, .file-entry):is(:hover, :focus-within) > .icon-button {
   opacity: 1;
 }
 .file-status {
@@ -3245,23 +3299,49 @@ dialog:has(.agent-image-expanded-canvas) {
   gap: 4px;
   padding: 8px 12px;
 }
-.source-toolbar:has(.document-tabs) {
+.source-toolbar:has(.open-files) {
+  padding: 6px 10px;
+  gap: 4px 2px;
+  border-bottom: 1px solid var(--border);
+}
+.open-files {
+  display: flex;
+  align-items: center;
+  flex: 0 0 100%;
+  min-width: 0;
+  order: -1;
   padding-bottom: 4px;
+  border-bottom: 1px solid var(--border);
 }
 .source-toolbar .document-tabs {
-  flex: 1 1 100px;
-  padding: 4px 0;
-  gap: 4px;
+  padding: 2px 0;
+  gap: 3px;
   scrollbar-width: none;
+  overflow-y: hidden;
 }
-@container (max-width: 480px) {
-  .source-toolbar .document-tabs {
-    order: 2;
-    flex-basis: 100%;
-  }
+.tab-arrows {
+  display: flex;
+  padding-left: 5px;
+  border-left: 1px solid var(--border);
 }
-.document-tabs::-webkit-scrollbar {
-  display: none;
+.open-files .tab-arrows .icon-button {
+  width: 26px;
+  padding: 5px;
+}
+.tab-arrows button:first-child svg {
+  transform: rotate(180deg);
+}
+.open-files .document-tab-shell.active .tab-close {
+  opacity: 1;
+}
+.open-files .document-tab-shell {
+  border-radius: 8px;
+}
+.open-files .document-tab-shell.active {
+  border-color: var(--border);
+}
+.open-files .document-tab-shell:hover {
+  background: var(--surface-hover);
 }
 .source-toolbar .editor-actions {
   margin-right: auto;
@@ -3539,13 +3619,6 @@ svg[data-icon='download'] {
   flex: none;
   border-radius: 50%;
   background: var(--accent-text);
-}
-.source-toolbar .document-tabs {
-  scrollbar-width: thin;
-}
-.source-toolbar .document-tabs::-webkit-scrollbar {
-  display: block;
-  height: 6px;
 }
 .save-status.save-error {
   color: var(--error);

@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Loom - a LaTeX editor with no compile timer</title>
+    <meta
+      name="description"
+      content="Loom is a desktop editor for LaTeX papers. Edit on the left, see the PDF on the right. Builds run on your own machine with no timer, your paper stays a folder you own, and AI edits are reviewable."
+    />
+    <meta property="og:title" content="Loom - a LaTeX editor with no compile timer" />
+    <meta
+      property="og:description"
+      content="Your paper is a folder you own. Your deadline is not metered. Your AI shows its work."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="assets/og-workspace.jpg" />
+    <link rel="icon" href="assets/loom-app-icon.svg" type="image/svg+xml" />
+    <link rel="preload" href="assets/Manrope-variable.ttf" as="font" type="font/ttf" crossorigin />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">Skip to content</a>
+
+    <header class="nav">
+      <div class="wrap nav-inner">
+        <a class="brand" href="#top" aria-label="Loom home">
+          <img src="assets/loom-logo-black.svg" alt="Loom" width="132" height="47" />
+        </a>
+        <nav aria-label="Primary">
+          <a href="#why">Why Loom</a>
+          <a href="#features">Features</a>
+          <a href="#compare">Compare</a>
+          <a href="#download">Download</a>
+        </nav>
+        <a class="button button-ghost nav-github" href="https://github.com/monabji/Loom">GitHub</a>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero" id="top">
+        <div class="wrap hero-inner">
+          <p class="eyebrow">Free &amp; open source &middot; Linux</p>
+          <h1>
+            Your paper, your machine,<br />
+            <em>no compile timer.</em>
+          </h1>
+          <p class="lede">
+            Loom is a desktop editor for writing LaTeX papers: your source on the left, the PDF on
+            the right. Builds run on your own CPU, your paper stays an ordinary folder, and agent
+            edits arrive with before-and-after copies you can review.
+          </p>
+          <div class="actions">
+            <a class="button button-primary" href="https://github.com/monabji/Loom/releases/latest">
+              Download Loom for Linux
+            </a>
+            <a class="button button-secondary" href="https://github.com/monabji/Loom">
+              Read the source
+            </a>
+          </div>
+          <p class="hero-meta">
+            GPL-3.0-or-later &middot; No account &middot; No analytics SDK &middot; Linux x86_64
+            today
+          </p>
+
+          <figure class="shot shot-hero">
+            <div class="shot-frame">
+              <div class="shot-bar" aria-hidden="true"><span></span><span></span><span></span></div>
+              <img
+                src="assets/workspace.webp"
+                srcset="assets/workspace@800.webp 800w, assets/workspace.webp 1600w"
+                sizes="(max-width: 760px) 100vw, 1100px"
+                alt="Loom showing a LaTeX paper beside its PDF preview"
+                width="1600"
+                height="1000"
+                fetchpriority="high"
+              />
+            </div>
+            <figcaption>Source and PDF side by side, built locally.</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <section class="section thesis" id="why">
+        <div class="wrap">
+          <p class="kicker">Why Loom</p>
+          <h2 class="statement">
+            A hosted editor puts your deadline in someone else's queue. Loom doesn't have one.
+          </h2>
+          <p class="section-lede">
+            Three properties have to be true together: the build is yours, the files are yours, and
+            the assistant's changes are visible.
+          </p>
+
+          <div class="principle-grid">
+            <article class="principle">
+              <div class="principle-mark" aria-hidden="true">01</div>
+              <h3>Deadline-safe</h3>
+              <p>
+                Compilation uses your CPU through <code>latexmk</code>. No account queue, no build
+                count, no per-document quota, no server-side compile timeout.
+              </p>
+            </article>
+            <article class="principle">
+              <div class="principle-mark" aria-hidden="true">02</div>
+              <h3>Privacy-safe</h3>
+              <p>
+                No account, no analytics SDK, no crash upload, no remote configuration. Project data
+                leaves only through a feature you invoke, plus the daily update check.
+              </p>
+            </article>
+            <article class="principle">
+              <div class="principle-mark" aria-hidden="true">03</div>
+              <h3>Reviewable AI</h3>
+              <p>
+                Connect OpenCode or Codex with the permissions you configured there. Agent turns
+                keep before-and-after copies, and checkpoints and Git give you recovery.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section features" id="features">
+        <div class="wrap">
+          <p class="kicker">Features</p>
+          <h2>The long document is the default document.</h2>
+
+          <div class="feature-rows">
+            <article class="feature-row">
+              <div class="feature-copy">
+                <h3>Manuscript Studio</h3>
+                <p>
+                  Check the draft, not just the syntax: offline spelling and grammar, missing
+                  references, word counts by section. Then run submission checks and export an arXiv
+                  ZIP. Loom prepares it; you submit it.
+                </p>
+                <p class="tagline">Ctrl+Shift+M opens the Studio.</p>
+              </div>
+              <figure class="shot">
+                <img
+                  src="assets/studio-findings.webp"
+                  srcset="assets/studio-findings@800.webp 800w, assets/studio-findings.webp 1600w"
+                  sizes="(max-width: 900px) 100vw, 560px"
+                  alt="Manuscript Studio listing quality findings for a paper"
+                  width="1600"
+                  height="1000"
+                />
+              </figure>
+            </article>
+
+            <article class="feature-row feature-row-reverse">
+              <div class="feature-copy">
+                <h3>Cite without leaving the editor</h3>
+                <p>
+                  Search arXiv, your project bibliography, or a local Zotero library and insert a
+                  citation where you're writing. Crossref, OpenAlex and DOI lookup are built in.
+                </p>
+              </div>
+              <figure class="shot">
+                <img
+                  src="assets/reference-search.webp"
+                  srcset="assets/reference-search@800.webp 800w, assets/reference-search.webp 1600w"
+                  sizes="(max-width: 900px) 100vw, 560px"
+                  alt="Reference search panel with results from arXiv and the project bibliography"
+                  width="1600"
+                  height="1000"
+                />
+              </figure>
+            </article>
+
+            <article class="feature-row">
+              <div class="feature-copy">
+                <h3>Review changes like code</h3>
+                <p>
+                  Comment on the PDF, compare saved versions, and if you use Git, review and commit
+                  right in Loom. SHA-256 checkpoints mean a bad edit is a restore, not a loss.
+                </p>
+              </div>
+              <figure class="shot">
+                <img
+                  src="assets/git-review.webp"
+                  srcset="assets/git-review@800.webp 800w, assets/git-review.webp 1600w"
+                  sizes="(max-width: 900px) 100vw, 560px"
+                  alt="Loom's Git review view showing changed files in a paper project"
+                  width="1600"
+                  height="1000"
+                />
+              </figure>
+            </article>
+          </div>
+
+          <ul class="feature-list" aria-label="More in Loom">
+            <li>PDF preview with forward and inverse SyncTeX</li>
+            <li>Magic comments and draft builds per project</li>
+            <li>Template gallery with venue switching</li>
+            <li>Checkpoints and crash-safe restore</li>
+            <li>Portable archive: your project opens anywhere</li>
+            <li>Byte-level files: open the same folder in another editor</li>
+          </ul>
+        </div>
+      </section>
+
+      <section class="section compare" id="compare">
+        <div class="wrap">
+          <p class="kicker">Compare</p>
+          <h2>The difference is what happens at the deadline.</h2>
+
+          <div class="table-scroll">
+            <table class="compare-table">
+              <thead>
+                <tr>
+                  <th scope="col"></th>
+                  <th scope="col">Hosted LaTeX editors</th>
+                  <th scope="col" class="loom-col">Loom</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Compile time</th>
+                  <td>Capped, even on paid plans</td>
+                  <td class="loom-col">No Loom timer - runs on your CPU</td>
+                </tr>
+                <tr>
+                  <th scope="row">Offline work</th>
+                  <td>Limited</td>
+                  <td class="loom-col">Full editing and builds</td>
+                </tr>
+                <tr>
+                  <th scope="row">Your draft</th>
+                  <td>Uploaded to their servers</td>
+                  <td class="loom-col">A folder on your computer</td>
+                </tr>
+                <tr>
+                  <th scope="row">Account</th>
+                  <td>Required</td>
+                  <td class="loom-col">None</td>
+                </tr>
+                <tr>
+                  <th scope="row">AI help</th>
+                  <td>Metered by the vendor</td>
+                  <td class="loom-col">Bring your own agent, no Loom quota</td>
+                </tr>
+                <tr>
+                  <th scope="row">Cost</th>
+                  <td>Subscription tiers</td>
+                  <td class="loom-col">Free GPL core</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="fine-print">
+            Hosted-editor limits reflect published tiers as of December 2026. Details and sources:
+            <a href="https://github.com/monabji/Loom/blob/main/docs/POSITIONING.md"
+              >positioning notes</a
+            >. Loom is Linux x86_64 today; it has been tested on Omarchy, not on Windows or macOS.
+          </p>
+        </div>
+      </section>
+
+      <section class="section download" id="download">
+        <div class="wrap download-inner">
+          <div>
+            <p class="kicker">Download</p>
+            <h2>Try it on the paper you're already late on.</h2>
+            <p>
+              Loom is a Linux AppImage. To preview PDFs you need LaTeX installed locally:
+              <code>latexmk</code> and a compiler such as <code>pdflatex</code>, both in TeX Live.
+              No account or AI assistant is required.
+            </p>
+            <div class="actions">
+              <a
+                class="button button-primary"
+                href="https://github.com/monabji/Loom/releases/latest"
+              >
+                Get the latest release
+              </a>
+              <a class="button button-secondary" href="https://github.com/monabji/Loom#readme">
+                Installation notes
+              </a>
+            </div>
+          </div>
+          <div class="terminal" role="group" aria-label="Verify and run the download">
+            <div class="terminal-bar" aria-hidden="true">
+              <span></span><span></span><span></span>
+            </div>
+            <pre><code><span class="c"># after saving the AppImage and its .sha256 file</span>
+version=0.3.0
+sha256sum -c "Loom-$version.AppImage.sha256" &amp;&amp;
+  chmod +x "Loom-$version.AppImage" &amp;&amp;
+  "./Loom-$version.AppImage"</code></pre>
+            <p class="terminal-note">Always check the checksum before running a download.</p>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="wrap footer-inner">
+        <div class="footer-brand">
+          <img src="assets/loom-logo-white.svg" alt="Loom" width="132" height="47" />
+          <p>
+            A deadline-safe, privacy-safe LaTeX workspace for people who cannot afford a failed
+            build.
+          </p>
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <div>
+            <h2>Project</h2>
+            <a href="https://github.com/monabji/Loom">GitHub</a>
+            <a href="https://github.com/monabji/Loom/releases/latest">Releases</a>
+            <a href="https://github.com/monabji/Loom/blob/main/ROADMAP.md">Roadmap</a>
+            <a href="https://github.com/monabji/Loom/blob/main/CONTRIBUTING.md">Contributing</a>
+          </div>
+          <div>
+            <h2>Trust</h2>
+            <a href="https://github.com/monabji/Loom/blob/main/docs/DATA-FLOW.md">Data flow</a>
+            <a href="https://github.com/monabji/Loom/blob/main/docs/TRUST.md">Trust model</a>
+            <a href="https://github.com/monabji/Loom/blob/main/SECURITY.md">Security</a>
+            <a href="https://github.com/monabji/Loom/blob/main/LICENSE">License</a>
+          </div>
+          <div>
+            <h2>Help</h2>
+            <a href="https://github.com/monabji/Loom/blob/main/SUPPORT.md">Support</a>
+            <a href="https://github.com/monabji/Loom/blob/main/CHANGELOG.md">Changelog</a>
+            <a href="https://github.com/monabji/Loom/blob/main/TRADEMARK.md">Trademark</a>
+          </div>
+        </nav>
+      </div>
+      <div class="wrap footer-bottom">
+        <p>Copyright &copy; 2026 Loom contributors. GPL-3.0-or-later.</p>
+        <p>Made for Linux. No tracker in the footer, either.</p>
+      </div>
+    </footer>
+  </body>
+</html>

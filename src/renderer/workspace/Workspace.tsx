@@ -281,6 +281,23 @@ export function Workspace() {
     setNewChatProject(null);
     setConnectionsOpen(true);
   };
+  const attachProjectFile = (path: string) => {
+    setDialog(null);
+    agent.setOpen(true);
+    if (agent.busy() || agent.state()?.running) {
+      agent.setError('Wait for the current request to finish before attaching files.');
+      return;
+    }
+    const paths = new Set([...agent.attachments(), path]);
+    if (paths.size > 20) {
+      agent.setError('Attach up to 20 files per request.');
+      return;
+    }
+    agent.setAttachments([...paths]);
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLTextAreaElement>('.agent-prompt')?.focus(),
+    );
+  };
   const uploadAgentFiles = async () => {
     if (await agent.attachFiles()) {
       agent.setOpen(true);
@@ -599,12 +616,46 @@ export function Workspace() {
     const name = path.split('/').pop() ?? path;
     return (fileCounts().get(name) ?? 0) > 1 ? path : name;
   };
+  const [tabsOverflow, setTabsOverflow] = createSignal(false);
+  const [canScrollLeft, setCanScrollLeft] = createSignal(false);
+  const [canScrollRight, setCanScrollRight] = createSignal(false);
+  let tabStrip!: HTMLDivElement;
+  function observeTabs(strip: HTMLDivElement) {
+    tabStrip = strip;
+    const measure = () => {
+      const end = strip.scrollWidth - strip.clientWidth;
+      setCanScrollLeft(strip.scrollLeft > 1);
+      setCanScrollRight(strip.scrollLeft < end - 1);
+      const controls = strip.parentElement?.querySelector('.tab-arrows');
+      setTabsOverflow(end > (controls?.clientWidth ?? 0) + 1);
+    };
+    const reveal = () => {
+      strip
+        .querySelector('.document-tab-shell.active')
+        ?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+      measure();
+    };
+    const observer = new ResizeObserver(reveal);
+    observer.observe(strip);
+    strip.addEventListener('scroll', measure);
+    createEffect(() => {
+      projects.active();
+      tabPaths();
+      const frame = requestAnimationFrame(reveal);
+      onCleanup(() => cancelAnimationFrame(frame));
+    });
+    onCleanup(() => {
+      observer.disconnect();
+      strip.removeEventListener('scroll', measure);
+    });
+  }
   const openTabs = createMemo(() =>
     projects.tabs().flatMap((id) => {
       const file = projects.project()?.files.find((entry) => entry.id === id && !entry.deleted);
       return file ? [{ id: file.id, path: file.path, label: fileLabel(file.path) }] : [];
     }),
   );
+  const tabPaths = createMemo(() => JSON.stringify(openTabs().map((tab) => tab.path)));
   const paletteFiles = createMemo<PaletteFile[]>(() =>
     (projects.project()?.files ?? [])
       .filter((file) => !file.deleted)
@@ -1365,6 +1416,7 @@ export function Workspace() {
             </Show>
             <Show when={projects.project()}>
               <ProjectPanel
+                onAttach={attachProjectFile}
                 latex={latex}
                 workspace={projects}
                 chats={<AgentChats agent={agent} onConnect={agentConnect} onNewChat={newChat} />}
@@ -1459,49 +1511,86 @@ export function Workspace() {
                   </span>
                 }
               >
-                <div class="document-tabs" role="group" aria-label="Open files">
-                  <For each={openTabs()}>
-                    {(tab) => (
-                      <div
-                        class="document-tab-shell"
-                        classList={{ active: projects.active() === tab.id }}
-                      >
-                        <button
-                          class="document-tab"
-                          classList={{ 'source-tab': projects.active() === tab.id }}
-                          aria-label={tab.path}
-                          title={tab.path}
-                          aria-pressed={projects.active() === tab.id}
-                          onClick={() => void projects.select(tab.id)}
-                          onAuxClick={(event) => {
-                            if (event.button === 1) {
-                              event.preventDefault();
-                              void projects.closeTab(tab.id);
-                            }
-                          }}
+                <div class="open-files" role="group" aria-label="Open files">
+                  <div
+                    class="document-tabs"
+                    ref={observeTabs}
+                    onWheel={(event) => {
+                      if (event.ctrlKey || event.deltaX || !event.deltaY || !tabsOverflow()) return;
+                      event.preventDefault();
+                      event.currentTarget.scrollLeft +=
+                        event.deltaY * (event.deltaMode === 1 ? 16 : 1);
+                    }}
+                  >
+                    <For each={openTabs()}>
+                      {(tab) => (
+                        <div
+                          class="document-tab-shell"
+                          classList={{ active: projects.active() === tab.id }}
                         >
-                          <Icon name="file" size={15} />
-                          <span>{tab.label}</span>
-                          <Show when={projects.isDirty(tab.id)}>
-                            <span
-                              class="tab-dirty"
-                              title="Unsaved changes"
-                              aria-label="Unsaved changes"
-                            />
-                          </Show>
-                        </button>
-                        <button
-                          class="tab-close"
-                          aria-label={`Close ${tab.path}`}
-                          title="Close tab"
-                          onClick={() => void projects.closeTab(tab.id)}
-                        >
-                          <Icon name="close" size={12} />
-                        </button>
-                      </div>
-                    )}
-                  </For>
-                  <Show when={openTabs().length > 3}>
+                          <button
+                            class="document-tab"
+                            classList={{ 'source-tab': projects.active() === tab.id }}
+                            aria-label={tab.path}
+                            title={tab.path}
+                            aria-pressed={projects.active() === tab.id}
+                            onClick={() => void projects.select(tab.id)}
+                            onAuxClick={(event) => {
+                              if (event.button === 1) {
+                                event.preventDefault();
+                                void projects.closeTab(tab.id);
+                              }
+                            }}
+                          >
+                            <Icon name="file" size={15} />
+                            <span>{tab.label}</span>
+                            <Show when={projects.isDirty(tab.id)}>
+                              <span
+                                class="tab-dirty"
+                                title="Unsaved changes"
+                                aria-label="Unsaved changes"
+                              />
+                            </Show>
+                          </button>
+                          <button
+                            class="tab-close"
+                            aria-label={`Close ${tab.path}`}
+                            title="Close tab"
+                            onClick={() => void projects.closeTab(tab.id)}
+                          >
+                            <Icon name="close" size={12} />
+                          </button>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                  <Show when={tabsOverflow()}>
+                    <div class="tab-arrows">
+                      <IconButton
+                        label="Scroll tabs left"
+                        icon="chevron"
+                        disabled={!canScrollLeft()}
+                        onClick={() =>
+                          tabStrip.scrollBy({
+                            left: -tabStrip.clientWidth * 0.8,
+                            behavior: 'smooth',
+                          })
+                        }
+                      />
+                      <IconButton
+                        label="Scroll tabs right"
+                        icon="chevron"
+                        disabled={!canScrollRight()}
+                        onClick={() =>
+                          tabStrip.scrollBy({
+                            left: tabStrip.clientWidth * 0.8,
+                            behavior: 'smooth',
+                          })
+                        }
+                      />
+                    </div>
+                  </Show>
+                  <Show when={openTabs().length > 1}>
                     <ActionMenu
                       label="All open files"
                       icon="list"
@@ -2418,6 +2507,7 @@ export function Workspace() {
         <Show when={dialog() === 'files' && projects.project()}>
           <div class="file-navigation">
             <ProjectPanel
+              onAttach={attachProjectFile}
               latex={latex}
               workspace={projects}
               chats={

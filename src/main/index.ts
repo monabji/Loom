@@ -913,12 +913,34 @@ if (!locked) {
           location.projectId !== input.data.projectId
         )
           return failure('INVALID_REQUEST', 'Open a paper before attaching files.', false);
+        const directory = input.data.directory;
+        if (directory && (!input.data.addSources || !current.value.folders?.includes(directory)))
+          return failure('INVALID_REQUEST', 'Refresh the project and choose an existing folder.');
+        const prefix = directory ? directory + '/' : '';
         const selected = await dialog.showOpenDialog(window!, {
-          title: 'Attach paper files, references or import images',
-          buttonLabel: 'Attach',
+          title: input.data.addSources
+            ? directory
+              ? 'Add sources to ' + directory
+              : 'Add sources to project'
+            : 'Attach paper files, references or import images',
+          buttonLabel: input.data.addSources ? 'Add sources' : 'Attach',
           defaultPath: location.path,
           properties: ['openFile', 'multiSelections'],
           filters: [
+            {
+              name: 'All supported files',
+              extensions: [
+                ...DOCUMENT_REFERENCE_EXTENSIONS,
+                ...DATA_REFERENCE_EXTENSIONS,
+                ...CODE_REFERENCE_EXTENSIONS,
+                'png',
+                'jpg',
+                'jpeg',
+                'webp',
+                'gif',
+                ...(input.data.addSources ? [] : ['tex', 'sty', 'cls']),
+              ],
+            },
             {
               name: 'Documents & references',
               extensions: [...DOCUMENT_REFERENCE_EXTENSIONS],
@@ -938,7 +960,9 @@ if (!locked) {
         if (selectedPaths.length > (input.data.limit ?? 20))
           return failure(
             'INVALID_REQUEST',
-            'The selection exceeds the remaining attachment limit.',
+            input.data.addSources
+              ? 'Choose up to 20 sources at a time.'
+              : 'The selection exceeds the remaining attachment limit.',
             false,
           );
         const choices = selectedPaths.map((source) => {
@@ -970,7 +994,11 @@ if (!locked) {
           );
         const paths: string[] = [],
           imported: string[] = [];
-        const occupiedPaths = new Set(current.value.files.map((file) => file.path.toLowerCase()));
+        const occupiedPaths = new Set(
+          [...current.value.files.map((file) => file.path), ...(current.value.folders ?? [])].map(
+            (path) => path.toLowerCase(),
+          ),
+        );
         for (const choice of choices) {
           if (!choice.outside) {
             paths.push(choice.path);
@@ -979,9 +1007,9 @@ if (!locked) {
           const name = basename(choice.source);
           const extension = extname(name);
           const stem = name.slice(0, name.length - extension.length);
-          let path = name;
+          let path = prefix + name;
           for (let suffix = 2; occupiedPaths.has(path.toLowerCase()); suffix++)
-            path = `${stem} (${suffix})${extension}`;
+            path = prefix + `${stem} (${suffix})${extension}`;
           occupiedPaths.add(path.toLowerCase());
           const result = await service.project({
             type: imageMime(choice.source) ? 'native-import-image' : 'native-import-file',
