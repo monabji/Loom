@@ -1170,6 +1170,13 @@ kbd {
   flex-shrink: 0;
   margin-right: 3px;
 }
+.file-entry > .icon-button:not(.action-menu-trigger) {
+  flex-shrink: 0;
+  margin-right: 3px;
+}
+.file-entry > .icon-button:not(.action-menu-trigger):hover:not(:disabled) {
+  color: var(--error);
+}
 .folder-entry > .icon-button {
   opacity: 0.45;
   margin-right: 3px;

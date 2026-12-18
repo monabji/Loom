@@ -184,13 +184,6 @@ export function ProjectPanel(props: {
         run: () => void w.command({ type: 'root', fileId: row.id }),
         disabled: !file().path.endsWith('.tex'),
       },
-      {
-        label: 'Delete',
-        icon: 'trash',
-        run: () => editFile('delete', file()),
-        danger: true,
-        disabled: file().conflict,
-      },
     ];
     return (
       <li class="file-entry" classList={{ selected: w.active() === row.id }}>
@@ -224,6 +217,12 @@ export function ProjectPanel(props: {
             </span>
           </Show>
         </button>
+        <IconButton
+          label={`Delete ${file().path}`}
+          icon="trash"
+          disabled={w.pending() || file().conflict}
+          onClick={() => editFile('delete', file())}
+        />
         <ActionMenu
           label={`Actions for ${file().path}`}
           actions={actions()}
