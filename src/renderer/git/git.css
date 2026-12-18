@@ -290,3 +290,50 @@ dialog:has(.git-workspace) {
 .git-label {
   justify-content: flex-start;
 }
+
+.git-pages {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border);
+}
+.git-pages button {
+  padding: 10px 14px;
+  color: var(--text-muted);
+  border: 0;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+}
+.git-pages button:hover {
+  background: var(--surface-hover);
+}
+.git-pages button[aria-pressed='true'] {
+  color: var(--focus);
+  background: color-mix(in srgb, var(--focus) 9%, transparent);
+  box-shadow: inset 0 -2px var(--focus);
+}
+.git-review-tools {
+  justify-content: space-between;
+}
+.git-review-tools input {
+  flex: 1 1 180px;
+  max-width: 360px;
+}
+.git-diff > .muted {
+  margin: auto;
+  padding: 20px;
+  text-align: center;
+}
+.git-file-list > .muted {
+  padding: 12px;
+}
+.git-file.current {
+  box-shadow: inset 3px 0 var(--focus);
+  background: var(--surface-hover);
+}
+.git-workspace > .muted {
+  margin: 0;
+  line-height: 1.5;
+}

@@ -17,6 +17,9 @@ export function GitWorkspace(props: {
   onPreparePublication: () => void;
   onSelectPath: (path: string) => void | Promise<void>;
 }) {
+  const [page, setPage] = createSignal('Changes');
+  const [filter, setFilter] = createSignal('');
+  const activePage = () => (!status()?.repository && page() === 'Changes' ? 'Clone' : page());
   const [status, setStatus] = createSignal<GitStatus | null>(null);
   const [selected, setSelected] = createSignal<{
     path: string;
@@ -80,6 +83,8 @@ export function GitWorkspace(props: {
   createEffect(() => {
     if (props.open()) void refresh();
     else {
+      setPage('Changes');
+      setFilter('');
       diffGeneration++;
       setSelected(null);
       setDiff(null);
@@ -342,7 +347,23 @@ export function GitWorkspace(props: {
               {error()}
             </p>
           </Show>
-          <Show when={status()?.gitAvailable}>
+          <nav class="git-pages" aria-label="Repository tasks">
+            <For
+              each={
+                status()?.repository
+                  ? ['Changes', 'Sync & branches', 'Publication', 'Clone']
+                  : ['Clone', 'Publication']
+              }
+            >
+              {(item) => (
+                <button aria-pressed={activePage() === item} onClick={() => setPage(item)}>
+                  {item}
+                  {item === 'Changes' ? ' · ' + changed().length : ''}
+                </button>
+              )}
+            </For>
+          </nav>
+          <Show when={activePage() === 'Clone' && status()?.gitAvailable}>
             <div class="git-clone-controls">
               <label>
                 Clone an existing repository
@@ -366,444 +387,476 @@ export function GitWorkspace(props: {
               </p>
             </div>
           </Show>
-          <div class="git-actions">
-            <button
-              class="secondary-button"
-              disabled={busy() || !status()?.repository}
-              onClick={() => void operation('fetch')}
-            >
-              <Icon name="fetch" size={16} /> Fetch
-            </button>
-            <button
-              class="secondary-button"
-              disabled={busy() || !status()?.repository || !!status()?.files.length}
-              onClick={() => void operation('pull')}
-            >
-              <Icon name="pull" size={16} /> Pull
-            </button>
-            <button
-              class="secondary-button"
-              disabled={busy() || !status()?.upstream || status()?.detached}
-              onClick={() => void operation('push')}
-            >
-              <Icon name="push" size={16} /> Push committed revisions
-            </button>
-            <Show when={!status()?.upstream && status()?.branch && status()?.remotes.length}>
-              <label class="git-publish-remote">
-                Publish branch to
-                <select
-                  aria-label="Publish branch to remote"
-                  value={pushRemote() || status()?.remotes[0] || ''}
-                  disabled={busy()}
-                  onChange={(event) => setPushRemote(event.currentTarget.value)}
+          <Show when={activePage() === 'Sync & branches'}>
+            <p class="muted">
+              Fetch checks for updates. Pull brings them into your branch. Push shares your commits.
+            </p>
+            <div class="git-actions">
+              <button
+                class="secondary-button"
+                disabled={busy() || !status()?.repository}
+                onClick={() => void operation('fetch')}
+              >
+                <Icon name="fetch" size={16} /> Fetch
+              </button>
+              <button
+                class="secondary-button"
+                disabled={busy() || !status()?.repository || !!status()?.files.length}
+                onClick={() => void operation('pull')}
+              >
+                <Icon name="pull" size={16} /> Pull
+              </button>
+              <button
+                class="secondary-button"
+                disabled={busy() || !status()?.upstream || status()?.detached}
+                onClick={() => void operation('push')}
+              >
+                <Icon name="push" size={16} /> Push committed revisions
+              </button>
+              <Show when={!status()?.upstream && status()?.branch && status()?.remotes.length}>
+                <label class="git-publish-remote">
+                  Publish branch to
+                  <select
+                    aria-label="Publish branch to remote"
+                    value={pushRemote() || status()?.remotes[0] || ''}
+                    disabled={busy()}
+                    onChange={(event) => setPushRemote(event.currentTarget.value)}
+                  >
+                    <For each={status()?.remotes}>
+                      {(remote) => <option value={remote}>{remote}</option>}
+                    </For>
+                  </select>
+                </label>
+                <button
+                  class="secondary-button"
+                  disabled={busy() || !(pushRemote() || status()?.remotes[0]) || status()?.detached}
+                  onClick={() => void operation('push')}
                 >
-                  <For each={status()?.remotes}>
-                    {(remote) => <option value={remote}>{remote}</option>}
-                  </For>
+                  <Icon name="push" size={16} /> Publish branch
+                </button>
+              </Show>
+            </div>
+            <div class="git-branch-controls">
+              <label>
+                <span class="git-label">
+                  <Icon name="gitBranch" size={14} /> Switch branch
+                </span>
+                <select
+                  value={status()?.branch ?? ''}
+                  disabled={busy() || !!status()?.files.length || !status()?.repository}
+                  onChange={(event) => {
+                    const name = event.currentTarget.value;
+                    if (name && name !== status()?.branch) void changeBranch(name, 'switch');
+                  }}
+                >
+                  <option value="">Choose a branch…</option>
+                  {status()?.branches.map((branch) => (
+                    <option value={branch}>{branch}</option>
+                  ))}
                 </select>
+              </label>
+              <label>
+                New branch
+                <input
+                  value={branchName()}
+                  maxLength={200}
+                  onInput={(event) => setBranchName(event.currentTarget.value)}
+                  placeholder="feature/revision"
+                />
               </label>
               <button
                 class="secondary-button"
-                disabled={busy() || !(pushRemote() || status()?.remotes[0]) || status()?.detached}
-                onClick={() => void operation('push')}
+                disabled={busy() || !branchName().trim() || !!status()?.files.length}
+                onClick={() => void changeBranch(branchName().trim(), 'create')}
               >
-                <Icon name="push" size={16} /> Publish branch
-              </button>
-            </Show>
-            <button
-              class="primary-button"
-              disabled={
-                busy() ||
-                (!staged().length &&
-                  !(
-                    status()?.mergeInProgress &&
-                    status()?.indexMatchesHead &&
-                    status()?.indexTree &&
-                    !status()?.files.some((file) => file.conflict)
-                  ))
-              }
-              onClick={() => {
-                setCommitReviewTree(status()?.indexTree ?? null);
-                setReviewedTree(status()?.indexTree ?? null);
-                setReviewedPaths([]);
-                setCommitOpen(true);
-              }}
-            >
-              <Icon name="gitCommit" size={16} />
-              {status()?.mergeInProgress && !staged().length
-                ? 'Review merge completion'
-                : `Review staged commit (${staged().length})`}
-            </button>
-          </div>
-          <div class="git-branch-controls">
-            <label>
-              <span class="git-label">
-                <Icon name="gitBranch" size={14} /> Switch branch
-              </span>
-              <select
-                value={status()?.branch ?? ''}
-                disabled={busy() || !!status()?.files.length || !status()?.repository}
-                onChange={(event) => {
-                  const name = event.currentTarget.value;
-                  if (name && name !== status()?.branch) void changeBranch(name, 'switch');
-                }}
-              >
-                <option value="">Choose a branch…</option>
-                {status()?.branches.map((branch) => (
-                  <option value={branch}>{branch}</option>
-                ))}
-              </select>
-            </label>
-            <label>
-              New branch
-              <input
-                value={branchName()}
-                maxLength={200}
-                onInput={(event) => setBranchName(event.currentTarget.value)}
-                placeholder="feature/revision"
-              />
-            </label>
-            <button
-              class="secondary-button"
-              disabled={busy() || !branchName().trim() || !!status()?.files.length}
-              onClick={() => void changeBranch(branchName().trim(), 'create')}
-            >
-              Create and switch
-            </button>
-          </div>
-          <section class="git-publication" aria-label="Publication preflight and export">
-            <div class="git-actions">
-              <strong>Publication</strong>
-              <button
-                class="secondary-button"
-                disabled={busy()}
-                onClick={() => void loadPreflight()}
-              >
-                {preflight() ? 'Refresh preflight' : 'Run preflight'}
-              </button>
-              <button
-                class="secondary-button"
-                disabled={!preflight() || busy()}
-                onClick={() => void exportSource()}
-              >
-                Export source ZIP
-              </button>
-              <button
-                class="text-button"
-                onClick={() => {
-                  props.onPreparePublication();
-                  props.onClose();
-                }}
-              >
-                Prepare an editable journal revision request
+                Create and switch
               </button>
             </div>
-            <Show when={preflight()}>
-              <p class="muted">
-                {preflight()?.included.length} files included · {preflight()?.excluded.length} files
-                excluded · source revision {preflight()?.revision.slice(0, 12)}
+            <Show when={!!status()?.files.length}>
+              <p class="git-callout">
+                Commit or clear your local changes before pulling or switching branches.
               </p>
-              <Show when={buildStatusUnavailable()}>
-                <p class="inline-error" role="alert">
-                  Could not check PDF/build status. Preflight is incomplete; retry before relying on
-                  PDF freshness.
-                </p>
-              </Show>
-              <Show when={buildState()}>
-                <p class="git-callout">
-                  Latest successful PDF:{' '}
-                  {buildState()?.successful
-                    ? buildState()?.successful?.revision === preflight()?.revision
-                      ? 'matches this source revision'
-                      : 'stale · compiled from an older source revision'
-                    : 'unavailable'}
-                  {buildState()?.current?.status === 'failed' ? ' · latest build failed' : ''}
-                </p>
-                <Show when={(buildState()?.successful?.diagnostics.length ?? 0) > 0}>
-                  <p class="muted">
-                    Latest successful build diagnostics:{' '}
-                    {buildState()?.successful?.diagnostics.length}. Review the build log and any
-                    unresolved warnings.
-                  </p>
-                </Show>
-                <Show when={buildState()?.current?.status === 'failed'}>
-                  <p class="inline-error">
-                    The latest build failed
-                    {buildState()?.current?.diagnostics.length
-                      ? ` with ${buildState()?.current?.diagnostics.length} reported diagnostics`
-                      : ''}
-                    . Review the build log before submission.
-                  </p>
-                </Show>
-                <Show when={buildState()?.tools.some((tool) => !tool.available) ?? false}>
-                  <p class="inline-error">The current tool check reports missing LaTeX tools.</p>
-                </Show>
-              </Show>
-              <ul class="git-preflight-warnings">
-                {preflight()?.warnings.map((warning) => (
-                  <li>{warning}</li>
-                ))}
-              </ul>
-              <details>
-                <summary>Included files</summary>
-                <ul>
-                  {preflight()?.included.map((path) => (
-                    <li>{path}</li>
-                  ))}
-                </ul>
-              </details>
-              <details>
-                <summary>Excluded files</summary>
-                <ul>
-                  {preflight()?.excluded.map((entry) => (
-                    <li>
-                      {entry.path} · {entry.reason}
-                    </li>
-                  ))}
-                </ul>
-              </details>
             </Show>
-          </section>
-          <Show when={commitOpen()}>
-            <div class="git-commit-review" aria-label="Commit review">
-              <strong>
+          </Show>
+          <Show when={activePage() === 'Publication'}>
+            <section class="git-publication" aria-label="Publication preflight and export">
+              <div class="git-actions">
+                <strong>Publication</strong>
+                <button
+                  class="secondary-button"
+                  disabled={busy()}
+                  onClick={() => void loadPreflight()}
+                >
+                  {preflight() ? 'Refresh preflight' : 'Run preflight'}
+                </button>
+                <button
+                  class="secondary-button"
+                  disabled={!preflight() || busy()}
+                  onClick={() => void exportSource()}
+                >
+                  Export source ZIP
+                </button>
+                <button
+                  class="text-button"
+                  onClick={() => {
+                    props.onPreparePublication();
+                    props.onClose();
+                  }}
+                >
+                  Prepare an editable journal revision request
+                </button>
+              </div>
+              <Show when={preflight()}>
+                <p class="muted">
+                  {preflight()?.included.length} files included · {preflight()?.excluded.length}{' '}
+                  files excluded · source revision {preflight()?.revision.slice(0, 12)}
+                </p>
+                <Show when={buildStatusUnavailable()}>
+                  <p class="inline-error" role="alert">
+                    Could not check PDF/build status. Preflight is incomplete; retry before relying
+                    on PDF freshness.
+                  </p>
+                </Show>
+                <Show when={buildState()}>
+                  <p class="git-callout">
+                    Latest successful PDF:{' '}
+                    {buildState()?.successful
+                      ? buildState()?.successful?.revision === preflight()?.revision
+                        ? 'matches this source revision'
+                        : 'stale · compiled from an older source revision'
+                      : 'unavailable'}
+                    {buildState()?.current?.status === 'failed' ? ' · latest build failed' : ''}
+                  </p>
+                  <Show when={(buildState()?.successful?.diagnostics.length ?? 0) > 0}>
+                    <p class="muted">
+                      Latest successful build diagnostics:{' '}
+                      {buildState()?.successful?.diagnostics.length}. Review the build log and any
+                      unresolved warnings.
+                    </p>
+                  </Show>
+                  <Show when={buildState()?.current?.status === 'failed'}>
+                    <p class="inline-error">
+                      The latest build failed
+                      {buildState()?.current?.diagnostics.length
+                        ? ` with ${buildState()?.current?.diagnostics.length} reported diagnostics`
+                        : ''}
+                      . Review the build log before submission.
+                    </p>
+                  </Show>
+                  <Show when={buildState()?.tools.some((tool) => !tool.available) ?? false}>
+                    <p class="inline-error">The current tool check reports missing LaTeX tools.</p>
+                  </Show>
+                </Show>
+                <ul class="git-preflight-warnings">
+                  {preflight()?.warnings.map((warning) => (
+                    <li>{warning}</li>
+                  ))}
+                </ul>
+                <details>
+                  <summary>Included files</summary>
+                  <ul>
+                    {preflight()?.included.map((path) => (
+                      <li>{path}</li>
+                    ))}
+                  </ul>
+                </details>
+                <details>
+                  <summary>Excluded files</summary>
+                  <ul>
+                    {preflight()?.excluded.map((entry) => (
+                      <li>
+                        {entry.path} · {entry.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              </Show>
+            </section>
+          </Show>
+          <Show when={activePage() === 'Changes'}>
+            <div class="git-actions git-review-tools">
+              <input
+                type="search"
+                aria-label="Filter changed files"
+                placeholder="Filter changed files…"
+                value={filter()}
+                onInput={(e) => setFilter(e.currentTarget.value)}
+              />
+              <button
+                class="primary-button"
+                disabled={
+                  busy() ||
+                  (!staged().length &&
+                    !(
+                      status()?.mergeInProgress &&
+                      status()?.indexMatchesHead &&
+                      status()?.indexTree &&
+                      !status()?.files.some((file) => file.conflict)
+                    ))
+                }
+                onClick={() => {
+                  setCommitReviewTree(status()?.indexTree ?? null);
+                  setReviewedTree(status()?.indexTree ?? null);
+                  setReviewedPaths([]);
+                  setCommitOpen(true);
+                }}
+              >
                 <Icon name="gitCommit" size={16} />
                 {status()?.mergeInProgress && !staged().length
                   ? 'Review merge completion'
-                  : 'Review actual staged changes'}
-              </strong>
-              <Show when={status()?.mergeInProgress && !staged().length}>
-                <p>This creates the merge commit without changes to the current tree content.</p>
-              </Show>
-              <p class="muted">
-                {staged().length ? 'Open each staged diff below. ' : ''}Loom rechecks the index
-                before commit. It will not push this commit.
-              </p>
-              <Show when={status()?.truncated}>
-                <p role="alert">
-                  Reduce the changed file list before committing; this list is incomplete.
-                </p>
-              </Show>
-              <ul>
-                {staged().map((file) => (
-                  <li>
-                    {file.path} · {label(file.index)}
-                    {reviewedTree() === status()?.indexTree && reviewedPaths().includes(file.path)
-                      ? ' · reviewed'
-                      : ' · review diff below'}
-                  </li>
-                ))}
-              </ul>
-              <label>
-                Commit message
-                <textarea
-                  style="resize: none"
-                  value={commitMessage()}
-                  onInput={(event) => setCommitMessage(event.currentTarget.value)}
-                  maxLength={2000}
-                  rows={3}
-                />
-              </label>
-              <div class="git-actions">
-                <button class="secondary-button" onClick={() => setCommitOpen(false)}>
-                  Cancel
-                </button>
-                <button
-                  class="primary-button"
-                  disabled={
-                    busy() ||
-                    !commitMessage().trim() ||
-                    !status()?.indexTree ||
-                    status()?.truncated ||
-                    status()?.files.some((file) => file.conflict) ||
-                    reviewedTree() !== status()?.indexTree ||
-                    commitReviewTree() !== status()?.indexTree ||
-                    (!staged().length &&
-                      !(status()?.mergeInProgress && status()?.indexMatchesHead)) ||
-                    staged().some((file) => !reviewedPaths().includes(file.path))
-                  }
-                  onClick={() => void commit()}
-                >
-                  {busy()
-                    ? 'Committing…'
-                    : status()?.mergeInProgress && !staged().length
-                      ? 'Finish merge'
-                      : 'Commit reviewed changes'}
-                </button>
-              </div>
+                  : `Review staged commit (${staged().length})`}
+              </button>
             </div>
-          </Show>
-          <Show when={status()?.mergeInProgress}>
-            <p class="git-callout">
-              A merge is in progress. Review base, ours and theirs for each conflict. Edit conflict
-              markers in the source pane, save, then mark the edited file resolved; choosing ours or
-              theirs replaces the working file. Commit only after all conflicts are resolved.
-            </p>
-          </Show>
-          <Show when={status()?.repository && !!status()?.files.length}>
-            <p class="git-callout">
-              The worktree has uncommitted changes. Review and save or commit them before pull or
-              branch changes. Push sends committed revisions only.
-            </p>
-          </Show>
-          <Show when={status()?.repository && !status()?.upstream}>
-            <p class="git-callout">
-              No upstream is configured. Git uses your existing credential helper or SSH
-              configuration; Loom does not store Git credentials.
-            </p>
-          </Show>
-          <Show when={status()?.repository && status()?.files.length === 0}>
-            <p class="muted">Working tree clean.</p>
-          </Show>
-          <div class="git-review-grid">
-            <div class="git-file-list" aria-label="Changed files">
-              <For each={changed()}>
-                {(file) => (
-                  <article class="git-file">
-                    <span class="git-file-path">{file.path}</span>
-                    <Show when={file.originalPath}>
-                      <p class="muted">
-                        From{' '}
-                        {file.crossesProjectBoundary
-                          ? `repository path ${file.originalPath} (outside this project; commit blocked)`
-                          : file.originalPath}
-                      </p>
-                    </Show>
-                    <div>
-                      <button
-                        class="text-button"
-                        onClick={() => {
-                          props.onSelectPath(file.path);
-                          void loadDiff(file.path, 'index');
-                        }}
-                        aria-label={`Review staged changes to ${file.path}`}
-                      >
-                        Staged · {label(file.index)}
-                      </button>
-                      <Show when={file.index === ' ' || file.index === '?'}>
-                        <button
-                          class="text-button"
-                          disabled={busy()}
-                          onClick={() => void stageAction('stage', file.path)}
-                        >
-                          Stage
-                        </button>
-                      </Show>
-                      <Show when={!file.conflict && ![' ', '?', '!'].includes(file.index)}>
-                        <button
-                          class="text-button"
-                          disabled={busy()}
-                          onClick={() => void stageAction('unstage', file.path)}
-                        >
-                          Unstage
-                        </button>
-                      </Show>
-                      <button
-                        class="text-button"
-                        onClick={() => {
-                          props.onSelectPath(file.path);
-                          void loadDiff(file.path, 'worktree');
-                        }}
-                        aria-label={`Review unstaged changes to ${file.path}`}
-                      >
-                        Working · {label(file.worktree)}
-                      </button>
-                      <Show when={file.conflict}>
-                        <div class="git-conflict-actions">
-                          <button
-                            class="text-button"
-                            onClick={() => void loadDiff(file.path, 'base')}
-                          >
-                            Review base
-                          </button>
-                          <button
-                            class="text-button"
-                            onClick={() => void loadDiff(file.path, 'ours')}
-                          >
-                            Review ours
-                          </button>
-                          <button
-                            class="text-button"
-                            onClick={() => void loadDiff(file.path, 'theirs')}
-                          >
-                            Review theirs
-                          </button>
-                          <button
-                            class="text-button"
-                            onClick={async () => {
-                              await props.onSelectPath(file.path);
-                              setSelected(null);
-                              setDiff(null);
-                              props.onClose();
-                            }}
-                          >
-                            Edit in source pane
-                          </button>
-                          <button
-                            class="text-button"
-                            disabled={busy()}
-                            onClick={() => void resolveConflict(file.path, 'working')}
-                          >
-                            Mark edited file resolved
-                          </button>
-                          <button
-                            class="text-button"
-                            disabled={busy()}
-                            onClick={() => setPendingResolve({ path: file.path, choice: 'ours' })}
-                          >
-                            Resolve using ours…
-                          </button>
-                          <button
-                            class="text-button"
-                            disabled={busy()}
-                            onClick={() => setPendingResolve({ path: file.path, choice: 'theirs' })}
-                          >
-                            Resolve using theirs…
-                          </button>
-                        </div>
-                      </Show>
-                    </div>
-                  </article>
-                )}
-              </For>
-            </div>
-            <div class="git-diff" aria-label="Git diff review">
-              <Show
-                when={selected()}
-                fallback={<p class="muted">Choose a staged or working tree diff to review.</p>}
-              >
-                <h3>
-                  {selected()?.path}{' '}
-                  <small>
-                    ·{' '}
-                    {selected()?.area === 'index'
-                      ? 'staged'
-                      : selected()?.area === 'worktree'
-                        ? 'working tree'
-                        : `merge ${selected()?.area}`}
-                  </small>
-                </h3>
-                <Show when={diff()} fallback={<p class="muted">Loading diff…</p>}>
-                  <Show
-                    when={!diff()?.binary}
-                    fallback={
-                      <p class="muted">Binary file changed; textual diff is unavailable.</p>
-                    }
-                  >
-                    <Show
-                      when={diff()?.text}
-                      fallback={<p class="muted">No textual changes in this area.</p>}
-                    >
-                      <GitDiffView path={selected()?.path ?? ''} text={diff()?.text ?? ''} />
-                    </Show>
-                  </Show>
-                  <Show when={diff()?.truncated}>
-                    <p class="muted">Diff is truncated at 200,000 characters.</p>
-                  </Show>
+            <Show when={commitOpen()}>
+              <div class="git-commit-review" aria-label="Commit review">
+                <strong>
+                  <Icon name="gitCommit" size={16} />
+                  {status()?.mergeInProgress && !staged().length
+                    ? 'Review merge completion'
+                    : 'Review actual staged changes'}
+                </strong>
+                <Show when={status()?.mergeInProgress && !staged().length}>
+                  <p>This creates the merge commit without changes to the current tree content.</p>
                 </Show>
-              </Show>
-            </div>
-          </div>
+                <p class="muted">
+                  {staged().length ? 'Open each staged diff below. ' : ''}Loom rechecks the index
+                  before commit. It will not push this commit.
+                </p>
+                <Show when={status()?.truncated}>
+                  <p role="alert">
+                    Reduce the changed file list before committing; this list is incomplete.
+                  </p>
+                </Show>
+                <ul>
+                  {staged().map((file) => (
+                    <li>
+                      {file.path} · {label(file.index)}
+                      {reviewedTree() === status()?.indexTree && reviewedPaths().includes(file.path)
+                        ? ' · reviewed'
+                        : ' · review diff below'}
+                    </li>
+                  ))}
+                </ul>
+                <label>
+                  Commit message
+                  <textarea
+                    style="resize: none"
+                    value={commitMessage()}
+                    onInput={(event) => setCommitMessage(event.currentTarget.value)}
+                    maxLength={2000}
+                    rows={3}
+                  />
+                </label>
+                <div class="git-actions">
+                  <button class="secondary-button" onClick={() => setCommitOpen(false)}>
+                    Cancel
+                  </button>
+                  <button
+                    class="primary-button"
+                    disabled={
+                      busy() ||
+                      !commitMessage().trim() ||
+                      !status()?.indexTree ||
+                      status()?.truncated ||
+                      status()?.files.some((file) => file.conflict) ||
+                      reviewedTree() !== status()?.indexTree ||
+                      commitReviewTree() !== status()?.indexTree ||
+                      (!staged().length &&
+                        !(status()?.mergeInProgress && status()?.indexMatchesHead)) ||
+                      staged().some((file) => !reviewedPaths().includes(file.path))
+                    }
+                    onClick={() => void commit()}
+                  >
+                    {busy()
+                      ? 'Committing…'
+                      : status()?.mergeInProgress && !staged().length
+                        ? 'Finish merge'
+                        : 'Commit reviewed changes'}
+                  </button>
+                </div>
+              </div>
+            </Show>
+            <Show when={status()?.mergeInProgress}>
+              <p class="git-callout">
+                A merge is in progress. Review base, ours and theirs for each conflict. Edit
+                conflict markers in the source pane, save, then mark the edited file resolved;
+                choosing ours or theirs replaces the working file. Commit only after all conflicts
+                are resolved.
+              </p>
+            </Show>
+            <Show when={status()?.repository && !!status()?.files.length}>
+              <p class="git-callout">
+                Review a file, stage the changes you want, then review the staged commit. Use Sync
+                &amp; branches to push it.
+              </p>
+            </Show>
+            <Show when={status()?.repository && status()?.files.length === 0}>
+              <p class="muted">Working tree clean.</p>
+            </Show>
+            <Show when={changed().length}>
+              <div class="git-review-grid">
+                <div class="git-file-list" aria-label="Changed files">
+                  <For
+                    each={changed().filter((file) =>
+                      file.path.toLowerCase().includes(filter().trim().toLowerCase()),
+                    )}
+                    fallback={<p class="muted">No matching files.</p>}
+                  >
+                    {(file) => (
+                      <article
+                        class="git-file"
+                        classList={{ current: selected()?.path === file.path }}
+                      >
+                        <span class="git-file-path">{file.path}</span>
+                        <Show when={file.originalPath}>
+                          <p class="muted">
+                            From{' '}
+                            {file.crossesProjectBoundary
+                              ? `repository path ${file.originalPath} (outside this project; commit blocked)`
+                              : file.originalPath}
+                          </p>
+                        </Show>
+                        <div>
+                          <button
+                            class="text-button"
+                            onClick={() => {
+                              props.onSelectPath(file.path);
+                              void loadDiff(file.path, 'index');
+                            }}
+                            aria-label={`Review staged changes to ${file.path}`}
+                          >
+                            Staged · {label(file.index)}
+                          </button>
+                          <Show when={file.index === ' ' || file.index === '?'}>
+                            <button
+                              class="text-button"
+                              disabled={busy()}
+                              onClick={() => void stageAction('stage', file.path)}
+                            >
+                              Stage
+                            </button>
+                          </Show>
+                          <Show when={!file.conflict && ![' ', '?', '!'].includes(file.index)}>
+                            <button
+                              class="text-button"
+                              disabled={busy()}
+                              onClick={() => void stageAction('unstage', file.path)}
+                            >
+                              Unstage
+                            </button>
+                          </Show>
+                          <button
+                            class="text-button"
+                            onClick={() => {
+                              props.onSelectPath(file.path);
+                              void loadDiff(file.path, 'worktree');
+                            }}
+                            aria-label={`Review unstaged changes to ${file.path}`}
+                          >
+                            Working · {label(file.worktree)}
+                          </button>
+                          <Show when={file.conflict}>
+                            <div class="git-conflict-actions">
+                              <button
+                                class="text-button"
+                                onClick={() => void loadDiff(file.path, 'base')}
+                              >
+                                Review base
+                              </button>
+                              <button
+                                class="text-button"
+                                onClick={() => void loadDiff(file.path, 'ours')}
+                              >
+                                Review ours
+                              </button>
+                              <button
+                                class="text-button"
+                                onClick={() => void loadDiff(file.path, 'theirs')}
+                              >
+                                Review theirs
+                              </button>
+                              <button
+                                class="text-button"
+                                onClick={async () => {
+                                  await props.onSelectPath(file.path);
+                                  setSelected(null);
+                                  setDiff(null);
+                                  props.onClose();
+                                }}
+                              >
+                                Edit in source pane
+                              </button>
+                              <button
+                                class="text-button"
+                                disabled={busy()}
+                                onClick={() => void resolveConflict(file.path, 'working')}
+                              >
+                                Mark edited file resolved
+                              </button>
+                              <button
+                                class="text-button"
+                                disabled={busy()}
+                                onClick={() =>
+                                  setPendingResolve({ path: file.path, choice: 'ours' })
+                                }
+                              >
+                                Resolve using ours…
+                              </button>
+                              <button
+                                class="text-button"
+                                disabled={busy()}
+                                onClick={() =>
+                                  setPendingResolve({ path: file.path, choice: 'theirs' })
+                                }
+                              >
+                                Resolve using theirs…
+                              </button>
+                            </div>
+                          </Show>
+                        </div>
+                      </article>
+                    )}
+                  </For>
+                </div>
+                <div class="git-diff" aria-label="Git diff review">
+                  <Show
+                    when={selected()}
+                    fallback={<p class="muted">Choose a staged or working tree diff to review.</p>}
+                  >
+                    <h3>
+                      {selected()?.path}{' '}
+                      <small>
+                        ·{' '}
+                        {selected()?.area === 'index'
+                          ? 'staged'
+                          : selected()?.area === 'worktree'
+                            ? 'working tree'
+                            : `merge ${selected()?.area}`}
+                      </small>
+                    </h3>
+                    <Show when={diff()} fallback={<p class="muted">Loading diff…</p>}>
+                      <Show
+                        when={!diff()?.binary}
+                        fallback={
+                          <p class="muted">Binary file changed; textual diff is unavailable.</p>
+                        }
+                      >
+                        <Show
+                          when={diff()?.text}
+                          fallback={<p class="muted">No textual changes in this area.</p>}
+                        >
+                          <GitDiffView path={selected()?.path ?? ''} text={diff()?.text ?? ''} />
+                        </Show>
+                      </Show>
+                      <Show when={diff()?.truncated}>
+                        <p class="muted">Diff is truncated at 200,000 characters.</p>
+                      </Show>
+                    </Show>
+                  </Show>
+                </div>
+              </div>
+            </Show>
+          </Show>
           <Show when={status()?.truncated}>
             <p class="muted">The changed file list is capped at 5,000 entries.</p>
           </Show>
