@@ -53,6 +53,8 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  // Opening a project queues an initial checkpoint without waiting for it.
+  await service.checkpointHistory('manual', 'Test teardown', true);
   history.close();
   store.close();
   // History pruning can still be unlinking blobs while cleanup walks the tree;

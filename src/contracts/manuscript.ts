@@ -165,6 +165,7 @@ export type BuildManifest = z.infer<typeof buildManifestSchema>;
 export const submissionReportSchema = z
   .object({
     kind: z.literal('submission'),
+    archiveId: z.string().regex(/^[a-f0-9]{64}$/),
     projectId: id,
     root: relativePath,
     revision: z.string().max(128),
@@ -207,9 +208,14 @@ export const accessibilityReportSchema = z
   .strict();
 export type AccessibilityReport = z.infer<typeof accessibilityReportSchema>;
 
+export const REVISION_PREVIEW_FILES = 200;
+export const REVISION_PREVIEW_CHARS = 100_000;
+export const REVISION_EXPORT_BYTES = 128 * 1024 * 1024;
+
 export const revisionReportSchema = z
   .object({
     kind: z.literal('revision'),
+    moreFiles: z.boolean(),
     checkpointId: id,
     label: z.string().max(200),
     createdAt: z.string().max(40),
@@ -221,11 +227,12 @@ export const revisionReportSchema = z
             status: z.enum(['added', 'modified', 'removed']),
             additions: z.number().int().nonnegative(),
             deletions: z.number().int().nonnegative(),
-            patch: z.string().max(100_000),
+            patch: z.string().max(REVISION_PREVIEW_CHARS),
+            truncated: z.boolean(),
           })
           .strict(),
       )
-      .max(200),
+      .max(REVISION_PREVIEW_FILES),
     latexdiff: z.object({ available: z.boolean(), message: z.string().max(1000) }).strict(),
   })
   .strict();
@@ -353,6 +360,12 @@ export const manuscriptValueSchema = z.discriminatedUnion('kind', [
   revisionReportSchema,
   z
     .object({
+      kind: z.literal('revision-export'),
+      bytes: z.instanceof(Uint8Array).refine((value) => value.byteLength <= REVISION_EXPORT_BYTES),
+    })
+    .strict(),
+  z
+    .object({
       kind: z.literal('revision-text'),
       path: relativePath,
       text: z.string().max(8 * 1024 * 1024),
@@ -470,6 +483,7 @@ export const manuscriptCommandSchema = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('submission-export'),
+      archiveId: z.string().regex(/^[a-f0-9]{64}$/),
       projectId: id,
       buildId: id.optional(),
     })
@@ -519,6 +533,13 @@ export const manuscriptCommandSchema = z.discriminatedUnion('type', [
     .strict(),
   z
     .object({
+      type: z.literal('revision-export'),
+      projectId: id,
+      checkpointId: id,
+    })
+    .strict(),
+  z
+    .object({
       type: z.literal('revision-text'),
       projectId: id,
       path: relativePath,
@@ -541,6 +562,7 @@ export const manuscriptCommandSchema = z.discriminatedUnion('type', [
   z
     .object({
       type: z.literal('apply-review'),
+      venue: z.boolean().optional(),
       projectId: id,
       path: relativePath,
       expectedText: z.string().max(8 * 1024 * 1024),
@@ -580,6 +602,7 @@ export const manuscriptExportRequestSchema = z.discriminatedUnion('kind', [
   z
     .object({
       kind: z.literal('submission'),
+      archiveId: z.string().regex(/^[a-f0-9]{64}$/),
       projectId: id,
       buildId: id.optional(),
     })

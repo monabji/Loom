@@ -1,5 +1,11 @@
-import { createTwoFilesPatch } from 'diff';
-import type { RevisionReport } from '../../contracts/manuscript';
+import { formatPatch, structuredPatch } from 'diff';
+import {
+  REVISION_EXPORT_BYTES,
+  REVISION_PREVIEW_CHARS,
+  REVISION_PREVIEW_FILES,
+  type RevisionReport,
+} from '../../contracts/manuscript';
+import { isSensitivePath } from '../../domain/sensitive';
 import { normalizeNewlines } from '../../domain/newlines';
 import type { BuildService } from '../latex/builds';
 import type { ProjectService } from '../project/projects';
@@ -10,80 +16,80 @@ export class RevisionService {
     private builds: BuildService,
   ) {}
 
+  // Derive both views from the same verified checkpoint. historyDiff is itself
+  // a bounded UI preview, so it cannot serve as the source for a full export.
+  private async *changes(projectId: string, checkpointId: string) {
+    const checkpointFiles = this.projects.historyFiles(projectId, checkpointId);
+    const current = new Map(
+      this.projects.buildContext(projectId).files.map((file) => [file.path, file]),
+    );
+    for (const file of checkpointFiles) {
+      const now = current.get(file.path);
+      current.delete(file.path);
+      if (
+        !reviewable(file.path) ||
+        file.binary ||
+        now?.text === null ||
+        now?.revision === file.hash
+      )
+        continue;
+      const before = await this.projects.historyBlob(file.hash);
+      yield change(
+        file.path,
+        now ? 'modified' : 'removed',
+        normalizeNewlines(before.toString('utf8')),
+        now?.text ?? '',
+      );
+    }
+    for (const file of current.values()) {
+      if (!reviewable(file.path) || file.text === null) continue;
+      yield change(file.path, 'added', '', file.text);
+    }
+  }
+
+  async exportDiff(projectId: string, checkpointId: string): Promise<Uint8Array<ArrayBuffer>> {
+    const checkpoint = this.projects.historyCheckpoint(projectId, checkpointId);
+    const chunks: Buffer[] = [];
+    let size = 0;
+    function append(text: string) {
+      size += Buffer.byteLength(text);
+      if (size > REVISION_EXPORT_BYTES)
+        throw new Error(
+          'The complete revision diff exceeds the 128 MiB export limit. Choose a more recent checkpoint.',
+        );
+      chunks.push(Buffer.from(text));
+    }
+    append(
+      `# Revision since ${checkpoint.label}\n# ${new Date(checkpoint.createdAt).toISOString()}\n`,
+    );
+    for await (const file of this.changes(projectId, checkpointId)) {
+      append(`\n## ${file.status}: ${file.path} (+${file.additions} −${file.deletions})\n`);
+      append(file.patch);
+      append('\n');
+    }
+    return Buffer.concat(chunks, size);
+  }
+
   async report(projectId: string, checkpointId: string): Promise<RevisionReport> {
     const checkpoint = this.projects.historyCheckpoint(projectId, checkpointId);
-    const checkpointFiles = this.projects.historyFiles(projectId, checkpointId);
-    const context = this.projects.buildContext(projectId);
-    const current = new Map(
-      context.files.filter((file) => file.text !== null).map((file) => [file.path, file]),
-    );
-    const checkpointPaths = new Set(checkpointFiles.map((file) => file.path));
     const files: RevisionReport['files'] = [];
-    for (const file of checkpointFiles) {
-      if (files.length >= 200) break;
-      if (!file.path.match(/\.(?:tex|bib|cls|sty|md|txt)$/i)) continue;
-      const now = current.get(file.path);
-      if (!now) {
-        const patch = createTwoFilesPatch(
-          `a/${file.path}`,
-          `b/${file.path}`,
-          '',
-          '',
-          checkpoint.label,
-          'current',
-        );
-        // Read the removed text through the public diff path.
-        const diff = await this.projects
-          .historyDiff(projectId, checkpointId, file.path)
-          .catch(() => null);
-        const text = diff?.text ?? patch;
-        files.push({
-          path: file.path,
-          status: 'removed',
-          additions: 0,
-          deletions: countLines(text, '-'),
-          patch: text.slice(0, 100_000),
-        });
-        continue;
+    let moreFiles = false;
+    for await (const file of this.changes(projectId, checkpointId)) {
+      if (files.length === REVISION_PREVIEW_FILES) {
+        moreFiles = true;
+        break;
       }
-      // Text revisions are SHA-256 content hashes on both sides.
-      if (now.revision === file.hash) continue;
-      const diff = await this.projects
-        .historyDiff(projectId, checkpointId, file.path)
-        .catch(() => null);
-      if (!diff || diff.binary) continue;
-      files.push({
-        path: file.path,
-        status: 'modified',
-        additions: countLines(diff.text, '+'),
-        deletions: countLines(diff.text, '-'),
-        patch: diff.text.slice(0, 100_000),
-      });
-      if (files.length >= 200) break;
-    }
-    for (const file of context.files) {
-      if (checkpointPaths.has(file.path) || file.text === null) continue;
-      if (!file.path.match(/\.(?:tex|bib|cls|sty|md|txt)$/i)) continue;
-      const patch = createTwoFilesPatch(
-        `a/${file.path}`,
-        `b/${file.path}`,
-        '',
-        file.text,
-        checkpoint.label,
-        'current',
-      );
-      files.push({
-        path: file.path,
-        status: 'added',
-        additions: countLines(patch, '+'),
-        deletions: 0,
-        patch: patch.slice(0, 100_000),
-      });
-      if (files.length >= 200) break;
+      const truncated = file.patch.length > REVISION_PREVIEW_CHARS;
+      // Stop before the first incomplete hunk. Never offer a partial line for restore.
+      const end = truncated
+        ? file.patch.lastIndexOf('\n@@ ', REVISION_PREVIEW_CHARS - 1) + 1
+        : file.patch.length;
+      files.push({ ...file, truncated, patch: file.patch.slice(0, end) });
     }
     const tool = this.builds.tool('latexdiff');
     return {
       kind: 'revision',
+      moreFiles,
       checkpointId,
       label: checkpoint.label,
       createdAt: new Date(checkpoint.createdAt).toISOString(),
@@ -120,9 +126,26 @@ export class RevisionService {
   }
 }
 
-function countLines(patch: string, prefix: '+' | '-'): number {
-  let count = 0;
-  for (const line of patch.split('\n'))
-    if (line.startsWith(prefix) && !line.startsWith(prefix + prefix + prefix)) count++;
-  return count;
+function reviewable(path: string) {
+  return /\.(?:tex|bib|cls|sty|md|txt)$/i.test(path) && !isSensitivePath(path);
+}
+
+function change(
+  path: string,
+  status: 'added' | 'modified' | 'removed',
+  before: string,
+  after: string,
+) {
+  const patch = structuredPatch(`a/${path}`, `b/${path}`, before, after, 'checkpoint', 'current', {
+    context: 3,
+  });
+  let additions = 0;
+  let deletions = 0;
+  for (const hunk of patch.hunks) {
+    for (const line of hunk.lines) {
+      if (line.startsWith('+')) additions++;
+      if (line.startsWith('-')) deletions++;
+    }
+  }
+  return { path, status, patch: formatPatch(patch), additions, deletions };
 }

@@ -42,6 +42,25 @@ export class ManuscriptService {
     await this.projects.current();
     return this.projects.buildContext(projectId);
   }
+  private venueRoot(projectId: string, diagnoseDraft = false) {
+    return this.projects.run(async () => {
+      const context = await this.context(projectId);
+      const texFiles = context.files.flatMap((file) =>
+        file.diskKind === 'text' && file.text !== null && /\.tex$/i.test(file.path)
+          ? [{ path: file.path, text: file.text }]
+          : [],
+      );
+      if (!context.snapshot.rootId) {
+        // An incomplete single-file paper often has no auto-detected build root.
+        // Diagnose it, but never let an inferred draft become a mutation target.
+        const draft = diagnoseDraft && texFiles.length === 1 ? texFiles[0] : null;
+        return draft ? { ...draft, confirmed: false } : null;
+      }
+      const { root } = this.builds.recipe(projectId);
+      const file = texFiles.find((file) => file.path === root);
+      return file ? { ...file, confirmed: true } : null;
+    });
+  }
   async command(command: ManuscriptCommand): Promise<ManuscriptValue> {
     switch (command.type) {
       case 'overview': {
@@ -89,7 +108,11 @@ export class ManuscriptService {
         return this.projects.run(() => this.submission.report(command.projectId, command.buildId));
       case 'submission-export':
         return this.projects.run(async () => {
-          const result = await this.submission.archive(command.projectId, command.buildId);
+          const result = await this.submission.archive(
+            command.projectId,
+            command.buildId,
+            command.archiveId,
+          );
           return {
             kind: 'submission-archive' as const,
             report: result.report,
@@ -141,6 +164,11 @@ export class ManuscriptService {
         return this.projects.run(() =>
           this.revision.report(command.projectId, command.checkpointId),
         );
+      case 'revision-export':
+        return this.projects.run(async () => ({
+          kind: 'revision-export' as const,
+          bytes: await this.revision.exportDiff(command.projectId, command.checkpointId),
+        }));
       case 'revision-text': {
         const context = await this.projects.run(() => this.context(command.projectId));
         const file = context.files.find((entry) => entry.path === command.path);
@@ -149,11 +177,9 @@ export class ManuscriptService {
         return { kind: 'revision-text' as const, path: command.path, text: file.text };
       }
       case 'venue-preview': {
-        const context = await this.projects.run(() => this.context(command.projectId));
-        const files = context.files
-          .filter((file) => file.text !== null && file.diskKind === 'text')
-          .map((file) => ({ path: file.path, text: file.text! }));
-        const plan = venueSwitchPlan(files, command.templateId);
+        const main = await this.venueRoot(command.projectId, true);
+        const files = main ? [main] : [];
+        const plan = venueSwitchPlan(files, command.templateId, main?.confirmed ?? false);
         if (plan.blockers.length) {
           return {
             kind: 'venue-blocked' as const,
@@ -173,12 +199,9 @@ export class ManuscriptService {
         };
       }
       case 'template-check': {
-        const context = await this.projects.run(() => this.context(command.projectId));
+        const main = await this.venueRoot(command.projectId);
         const template = this.templates.list().find((entry) => entry.id === command.templateId);
         if (!template) throw new Error('That template is not in the gallery.');
-        const main =
-          context.files.find((file) => file.path === 'main.tex') ??
-          context.files.find((file) => file.path.endsWith('.tex'));
         return {
           kind: 'template-check' as const,
           templateId: command.templateId,
@@ -186,15 +209,22 @@ export class ManuscriptService {
         };
       }
       case 'apply-review':
-        return this.projects.run(async () => ({
-          kind: 'applied' as const,
-          project: await this.revision.apply(
-            command.projectId,
-            command.path,
-            command.expectedText,
-            command.nextText,
-          ),
-        }));
+        return this.projects.run(async () => {
+          if (command.venue) {
+            await this.context(command.projectId);
+            if (this.builds.recipe(command.projectId).root !== command.path)
+              throw new Error('The build root changed. Preview the venue switch again.');
+          }
+          return {
+            kind: 'applied' as const,
+            project: await this.revision.apply(
+              command.projectId,
+              command.path,
+              command.expectedText,
+              command.nextText,
+            ),
+          };
+        });
       case 'references': {
         const context = await this.projects.run(() => this.context(command.projectId));
         const result = this.quality.references(context);

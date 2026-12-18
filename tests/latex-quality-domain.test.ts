@@ -756,6 +756,57 @@ describe('switchVenue', () => {
     );
   });
 
+  it('replaces only the declaration and preserves adjacent commands, comments and body', () => {
+    const header = '% \\documentclass{ignored}\r\n% \\begin{document}\r\n  ';
+    const title = '\\title{100\\% Science}\\author{Ada} % keep this note\r\n';
+    const body = '\\begin{document}Keep this.\\end{document}';
+    const text = header + '\\documentclass[\r\n  12pt,\r\n  twocolumn\r\n]{article}' + title + body;
+    const files = [{ path: 'paper.tex', text }];
+    expect(venueSwitchPlan(files, 'ieee-conference').blockers).toEqual([]);
+    const result = switchVenue(files, 'ieee-conference');
+    expect(result.expected).toBe(text);
+    expect(result.next.startsWith(header + '\\documentclass[conference]{IEEEtran}' + title)).toBe(
+      true,
+    );
+    expect(result.next.endsWith(body)).toBe(true);
+    expect(result.next).not.toMatch(/(?<!\r)\n/);
+  });
+
+  it('preserves the body even when it starts on the document class line', () => {
+    const body = '\\begin{document}Body text.\\end{document}';
+    const text = '\\documentclass{article}' + body;
+    const { next } = switchVenue([{ path: 'main.tex', text }], 'ieee-conference');
+    expect(next.endsWith('\n' + body)).toBe(true);
+  });
+
+  it.each([
+    '\\documentclass{article}\n\\documentclass{book}',
+    '\\documentclass[11pt\n{article}',
+    '\\documentclass[11pt, % preserve comment\n twocolumn]{article}',
+    '\\documentclass{\\myClass}',
+    '\\documentclass{article}[2025/01/01]',
+    '\\newcommand{\\myclass}{\n\\documentclass{article}\n}',
+    '\\iffalse\n\\documentclass{article}\n\\fi',
+    '% \\documentclass{article}',
+  ])('blocks a nonliteral or ambiguous class: %s', (declaration) => {
+    const files = [
+      { path: 'main.tex', text: declaration + '\n\\begin{document}Text.\\end{document}' },
+    ];
+    expect(venueSwitchPlan(files, 'article').blockers.map((b) => b.id)).toContain('documentclass');
+    expect(() => switchVenue(files, 'article')).toThrow('Cannot safely');
+  });
+
+  it('does not mistake comments or macro arguments for the start of the document', () => {
+    const files = [
+      {
+        path: 'main.tex',
+        text: '\\documentclass{article}\n% \\begin{document}\n\\newcommand{\\example}{\\begin{document}}\n',
+      },
+    ];
+    expect(venueSwitchPlan(files, 'article').blockers.map((b) => b.id)).toEqual(['document']);
+    expect(() => switchVenue(files, 'article')).toThrow();
+  });
+
   it('rejects unknown venues and projects without a main .tex', () => {
     expect(() => switchVenue(articleFiles(), 'not-a-venue')).toThrow('not available');
     expect(() => switchVenue([{ path: 'notes.txt', text: 'x' }], 'article')).toThrow('main .tex');

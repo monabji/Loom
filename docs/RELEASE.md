@@ -13,7 +13,7 @@ This page separates checks the repository can run from checks that need release 
 
 ## Release steps
 
-1. Merge the release pull request from `staging` into `main`. Wait for CI on `main` to pass.
+1. Review and merge the release changes into `main`. Wait for CI on `main` to pass for the exact commit you plan to tag. Download its `loom-linux-appimage-candidate` artifact and complete the pre-tag smoke test below.
 2. Check out `main` and confirm the version in `package.json`, for example `0.3.0`.
 3. Create an annotated tag that matches the version, then push it.
 
@@ -22,7 +22,7 @@ This page separates checks the repository can run from checks that need release 
    git push origin v0.3.0
    ```
 
-4. The [Release workflow](../.github/workflows/release.yml) verifies that the tag matches `package.json`, runs `npm run check`, builds the AppImage, writes a SHA-256 file and publishes the GitHub release with:
+4. The [Release workflow](../.github/workflows/release.yml) verifies that the tagged commit is on `main` and the tag matches `package.json`, runs `npm run check`, builds the AppImage, writes a SHA-256 file and publishes the GitHub release with:
    - `Loom-<version>.AppImage`
    - `Loom-<version>.AppImage.sha256`
    - `latest-linux.yml`
@@ -41,6 +41,8 @@ This page separates checks the repository can run from checks that need release 
    ./Loom-<version>.AppImage --appimage-extract
    cat squashfs-root/resources/app-update.yml
    ```
+
+After the public download and checksum are verified, update the Loom site’s download and release-notes links to point to the new release. Do not change those links before the assets are live.
 
 The installed AppImage checks the latest release once per day. It downloads only after the user chooses Download, verifies the SHA-512 value from the update metadata and installs only after confirmation and a clean save. `electron-updater` keeps the previous AppImage for rollback.
 
@@ -62,19 +64,20 @@ Do not publish a release asset by hand without `latest-linux.yml`. Without it, t
 - [ ] The build manifest is present after a successful build.
 - [ ] A review comment round-trips to an annotated PDF.
 
-Code signing is not configured yet. Linux AppImage updates use the SHA-512 value from `latest-linux.yml`; they are not signed by a platform certificate. An optional Ed25519 detached signature is produced when `RELEASE_SIGNING_KEY` is configured. Windows and macOS packages would need their own signing and update channels before release. Loom has not been externally audited; see [SECURITY-AUDIT.md](SECURITY-AUDIT.md).
+Linux AppImage updates use the SHA-512 value from `latest-linux.yml`; they are not signed by a platform certificate. The release workflow can produce an optional Ed25519 detached signature when a dedicated `RELEASE_SIGNING_KEY` is configured. Never upload the offline signing key to CI. Windows and macOS packages would need their own signing and update channels before release. Loom has not been externally audited; see [SECURITY-AUDIT.md](SECURITY-AUDIT.md).
 
-## Before 1.0.0
+## Before tagging a Linux release
 
-- [ ] Remove or label the pilot limits on file count, index size and retained agent turns.
-- [ ] Document SQLite backup and repair for an unreadable history or metadata database.
-- [ ] Verify TeX setup on a machine with no LaTeX installed.
-- [ ] Verify OpenCode 1.x and current 2.x reconnect paths, including future major releases.
-- [ ] Verify Codex protocol negotiation with current and future app-server releases.
-- [ ] Verify Codex approval paths are shown before accepting file changes.
-- [ ] Complete a screen-reader pass with Orca on Linux and NVDA on Windows.
-- [ ] Complete a 200% zoom pass at 1280 by 800 and 720 by 540.
-- [ ] Validate clean Windows and macOS installs.
+Use the unsigned AppImage from the candidate CI artifact. It is not a public release. Extract the artifact ZIP, verify the AppImage checksum and make the AppImage executable before running it. Check it on clean Linux x86_64 with the normal sandbox, under both Wayland and X11:
+
+- [ ] Open Loom from the file manager. Test its first-run TeX check before installing LaTeX, then follow setup and compile a sample paper.
+- [ ] Switch a sample manuscript’s venue, check its title and selected root, export an arXiv ZIP with a bibliography and reopen the project after restarting Loom.
+- [ ] Create and restore a checkpoint. Export a large review diff and check that it contains the final change.
+- [ ] Reconnect signed-in OpenCode and Codex and complete one turn with each. Confirm that Codex displays the approval prompt before applying changes.
+- [ ] Check the main editing, preview and export controls with Orca and at 200% zoom.
+- [ ] Record the exact candidate commit, Linux distribution, display sessions and provider versions tested before creating a release tag.
+
+Windows and macOS need their own clean-install, accessibility and signing checks before Loom lists them as supported.
 
 ## Known limitations
 

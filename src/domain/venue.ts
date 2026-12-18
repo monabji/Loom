@@ -1,3 +1,4 @@
+import { withoutComments } from './latexLint';
 import { templateById, type TemplateDefinition, type TemplateFile } from './templates';
 
 export type VenueSwitch = {
@@ -22,7 +23,7 @@ export type VenueSwitchPlan = {
 function mainFile(files: VenueFiles): VenueFiles[number] | null {
   return (
     files.find((file) => file.path === 'main.tex') ??
-    files.find((file) => file.path.endsWith('.tex')) ??
+    files.find((file) => /\.tex$/i.test(file.path)) ??
     null
   );
 }
@@ -38,8 +39,48 @@ function usepackages(template: TemplateDefinition): string[] {
   );
 }
 
+// Only rewrite a literal class declaration. A macro, an embedded comment or
+// nested options need a human edit, not a best guess at where the command ends.
+const literalClass = /^\\documentclass\s*(?:\[[\w\s,.:=+-]*\]\s*)?\{[\w.-]+\}/;
+
 function documentclass(template: TemplateDefinition): string | null {
-  return /^[ \t]*\\documentclass.*$/m.exec(mainSource(template))?.[0]?.trim() ?? null;
+  const source = withoutComments(mainSource(template));
+  const start = source.indexOf('\\documentclass');
+  return start < 0 ? null : (literalClass.exec(source.slice(start))?.[0] ?? null);
+}
+
+function atTopLevel(text: string): boolean {
+  let depth = 0;
+  for (const token of text.matchAll(/\\.|[{}]/g)) {
+    if (token[0] === '{') depth++;
+    if (token[0] === '}') depth--;
+    if (depth < 0) return false;
+  }
+  return depth === 0;
+}
+
+function inspectSource(text: string) {
+  // Mask comments without shifting offsets. Only splice the original source.
+  const visible = withoutComments(text);
+  const begin = visible.search(/(?<!\\)\\begin\s*\{document\}/);
+  const preamble = begin < 0 ? visible : visible.slice(0, begin);
+  const classes = [...preamble.matchAll(/(?<!\\)\\documentclass\b/g)];
+  const start = classes[0]?.index ?? -1;
+  const current = start < 0 ? null : literalClass.exec(text.slice(start))?.[0];
+  const before = preamble.slice(0, start);
+  const safe =
+    current &&
+    classes.length === 1 &&
+    /^[ \t]*$/.test(before.slice(before.lastIndexOf('\n') + 1)) &&
+    !/\\(?:if\w*|catcode)\b/.test(before) &&
+    atTopLevel(before) &&
+    !/^\s*\[/.test(preamble.slice(start + current.length));
+  return {
+    start,
+    current: safe ? current : null,
+    preamble,
+    begin: begin >= 0 && atTopLevel(preamble) ? begin : -1,
+  };
 }
 
 function venueBrief(
@@ -88,7 +129,11 @@ function venueBrief(
  * a document class or body, the returned brief can be handed to the assistant so
  * it can fill the gaps and finish the switch without inventing manuscript data.
  */
-export function venueSwitchPlan(files: VenueFiles, templateId: string): VenueSwitchPlan {
+export function venueSwitchPlan(
+  files: VenueFiles,
+  templateId: string,
+  hasBuildRoot = true,
+): VenueSwitchPlan {
   const template = templateById(templateId);
   if (!template) throw new Error('That venue template is not available.');
   const main = mainFile(files);
@@ -97,17 +142,29 @@ export function venueSwitchPlan(files: VenueFiles, templateId: string): VenueSwi
     blockers.push({
       id: 'source',
       label: 'No main LaTeX file',
-      detail: 'Add a main .tex file (or another .tex file) that contains the manuscript.',
+      detail: 'Choose a .tex build root in Project settings before switching templates.',
     });
   } else {
-    if (!/^[ \t]*\\documentclass.*$/m.test(main.text)) {
+    if (!hasBuildRoot) {
       blockers.push({
-        id: 'documentclass',
-        label: 'No document class',
-        detail: `Add ${documentclass(template) ?? '\\documentclass{article}'} to ${main.path}.`,
+        id: 'source',
+        label: 'Build root not selected',
+        detail:
+          'Choose this draft as the build root in Project settings before applying a venue switch.',
       });
     }
-    if (!main.text.includes('\\begin{document}')) {
+    const { current, start, begin } = inspectSource(main.text);
+    if (!current) {
+      blockers.push({
+        id: 'documentclass',
+        label: start < 0 ? 'No document class' : 'Cannot safely replace the document class',
+        detail:
+          start < 0
+            ? `Add ${documentclass(template) ?? '\\documentclass{article}'} to ${main.path}.`
+            : `Use a single literal \\documentclass declaration with simple options in ${main.path} or change the class manually.`,
+      });
+    }
+    if (begin < 0) {
       blockers.push({
         id: 'document',
         label: 'No document body',
@@ -124,7 +181,7 @@ export function venueSwitchPlan(files: VenueFiles, templateId: string): VenueSwi
 }
 
 /**
- * Propose a venue switch on main.tex. The body is never reflowed. Loom changes the
+ * Propose a venue switch on the build root. The body is never reflowed. Loom changes the
  * document class, adds missing template packages and leaves a review note for the
  * author block, abstract environment and venue-specific front matter.
  */
@@ -135,28 +192,19 @@ export function switchVenue(files: VenueFiles, templateId: string): VenueSwitch 
   if (!main) throw new Error('Open a project with a main .tex document first.');
   const classLine = documentclass(template);
   const notes: string[] = [];
-  let next = main.text;
-  if (classLine) {
-    const current = /^[ \t]*\\documentclass.*$/m.exec(next);
-    if (!current) throw new Error(`No \\documentclass was found in ${main.path}.`);
-    if (current[0].trim() !== classLine) {
-      next = next.replace(current[0], classLine);
-      notes.push(`Document class changed to ${classLine}.`);
-    }
-  } else {
-    notes.push('This venue uses the standard article class; keep the current class.');
+  const { current, start, begin, preamble } = inspectSource(main.text);
+  if (!current || begin < 0)
+    throw new Error('Cannot safely switch this document. Review its preamble first.');
+  if (classLine && current !== classLine) {
+    notes.push(`Document class changed to ${classLine}.`);
   }
-  const begin = next.indexOf('\\begin{document}');
-  if (begin < 0) throw new Error(`No \\begin{document} was found in ${main.path}.`);
-  const preamble = next.slice(0, begin);
   const missing = usepackages(template).filter((line) => !preamble.includes(line));
   if (missing.length) {
-    const insertion = missing.join('\n');
-    next = next.slice(0, begin) + insertion + '\n' + next.slice(begin);
     notes.push(
       `Added ${missing.length} package line(s): ${missing.map((line) => line.replace(/^\\usepackage(?:\[[^\]]*\])?/, '')).join(' ')}`,
     );
   }
+  const eol = main.text.includes('\r\n') ? '\r\n' : '\n';
   const checklist = [
     `% ---------------------------------------------------------------------------`,
     `% Loom venue switch: ${template.name} (${template.venue})`,
@@ -166,12 +214,15 @@ export function switchVenue(files: VenueFiles, templateId: string): VenueSwitch 
     `% The body was preserved. Author blocks, abstracts, keywords and declarations may`,
     `% still need venue-specific formatting. A checkpoint was written before applying.`,
     `% ---------------------------------------------------------------------------`,
-  ].join('\n');
-  const afterDocumentClass = /^[ \t]*\\documentclass.*$/m.exec(next);
-  if (afterDocumentClass) {
-    const end = (afterDocumentClass.index ?? 0) + afterDocumentClass[0].length;
-    next = next.slice(0, end) + '\n' + checklist + next.slice(end);
-  }
+  ].join(eol);
+  const prefix =
+    main.text.slice(0, start) +
+    (classLine ?? current) +
+    main.text.slice(start + current.length, begin);
+  const next =
+    prefix +
+    (prefix.endsWith('\n') ? '' : eol) +
+    [checklist, ...missing, main.text.slice(begin)].join(eol);
   notes.push(`Review the ${template.venue} compliance checklist before submission.`);
   return { path: main.path, expected: main.text, next, notes };
 }

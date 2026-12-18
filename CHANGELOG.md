@@ -4,7 +4,13 @@ All notable changes to Loom are recorded here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+## [1.0.0]
+
 ### Fixed
+
+- Venue switching preserves LaTeX outside the class declaration, follows the active build root and refuses unsafe or stale edits.
+- arXiv preflight follows included citations and refuses to export a draft that no longer matches the check.
+- Review exports contain the full diff. Large previews are marked as partial, and oversized exports stop with an explanation.
 
 - Desktop launches find Codex and OpenCode in their standard per-user install folders even when the desktop PATH differs from the terminal. Both agents use live API checks rather than version gates, including when the CLI does not report a version.
 

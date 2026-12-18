@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { unzipSync } from 'fflate';
+import { createTwoFilesPatch } from 'diff';
 import { parseHunks, revertHunks } from '../src/renderer/manuscript/diff';
 import { ProjectService } from '../src/services/project/projects';
 import { MetadataStore } from '../src/services/project/store';
@@ -82,6 +83,65 @@ describe('manuscript workflow', () => {
     );
   });
 
+  it('keeps an unselected EOF change and handles an empty version', () => {
+    const middle = 'context\n'.repeat(12);
+    const patch = createTwoFilesPatch(
+      'a',
+      'b',
+      'old\n' + middle + 'last\n',
+      'new\n' + middle + 'last',
+    );
+    expect(revertHunks('new\n' + middle + 'last', patch, [0]).text).toBe('old\n' + middle + 'last');
+    expect(revertHunks('', createTwoFilesPatch('a', 'b', 'last', ''), [0]).text).toBe('last');
+    expect(revertHunks('last\n', createTwoFilesPatch('a', 'b', '', 'last\n'), [0]).text).toBe('');
+  });
+
+  it.each([
+    ['first\r\nlast\r\n', 'first\r\nlast', 'first\nlast'],
+    ['first\r\nlast', 'first\r\nlast\r\n', 'first\nlast\n'],
+  ])(
+    'restores the selected final-newline change from a checkpoint (%#)',
+    async (saved, edited, expectedText) => {
+      const projectId = projects.snapshot().id;
+      await writeFile(join(root, 'main.tex'), saved);
+      await projects.refresh();
+      const checkpoint = await projects.checkpointHistory('manual', 'Before EOF change', true);
+      expect(checkpoint).not.toBeNull();
+      await writeFile(join(root, 'main.tex'), edited);
+      await projects.refresh();
+
+      const report = await service.command({
+        type: 'revision',
+        projectId,
+        checkpointId: checkpoint!.id,
+      });
+      const current = await service.command({ type: 'revision-text', projectId, path: 'main.tex' });
+      if (report.kind !== 'revision' || current.kind !== 'revision-text')
+        throw new Error('Missing revision.');
+      expect(current.text).toBe(expectedText);
+      const patch = report.files.find((file) => file.path === 'main.tex')!.patch;
+      const restored = revertHunks(current.text, patch, [0]);
+      expect(restored.changed).toBe(1);
+      expect(restored.text).toBe(saved.replace(/\r\n/g, '\n'));
+      expect(() => revertHunks(restored.text, patch, [0])).toThrow(/changed after the diff/);
+      const result = await service.command({
+        type: 'apply-review',
+        projectId,
+        path: 'main.tex',
+        expectedText: current.text,
+        nextText: restored.text,
+      });
+      expect(result.kind).toBe('applied');
+      expect(await readFile(join(root, 'main.tex'), 'utf8')).toBe(saved);
+
+      // Whole-checkpoint restore uses the blob and should preserve the same EOF.
+      await writeFile(join(root, 'main.tex'), edited);
+      await projects.refresh();
+      await projects.run(() => projects.restoreCheckpoint(projectId, checkpoint!.id));
+      expect(await readFile(join(root, 'main.tex'), 'utf8')).toBe(saved);
+    },
+  );
+
   it('returns an assistant brief when a venue switch has missing structure', async () => {
     const id = projects.snapshot().id;
     await writeFile(
@@ -102,6 +162,128 @@ describe('manuscript workflow', () => {
     expect(blocked.brief).toContain('\\documentclass[conference]{IEEEtran}');
     expect(blocked.brief).toContain('% TODO:');
     expect(manuscriptValueSchema.parse(blocked).kind).toBe('venue-blocked');
+  });
+
+  it('diagnoses a fresh single-file draft before a build root is selected without editing it', async () => {
+    const fresh = join(directory, 'new-paper');
+    await mkdir(fresh);
+    const draft = '\\section{Introduction}\nDraft text without a preamble.\n';
+    const path = 'main.tex';
+    await writeFile(join(fresh, path), draft);
+    const opened = await projects.open(fresh);
+    expect(opened.rootId).toBeNull();
+    const projectId = opened.id;
+    const templateId = 'ieee-conference';
+    const command = { type: 'venue-preview' as const, projectId, templateId };
+    const blocked = await service.command(command);
+    expect(blocked.kind).toBe('venue-blocked');
+    if (blocked.kind !== 'venue-blocked') return;
+    expect(blocked.path).toBe(path);
+    expect(blocked.blockers.map((blocker) => blocker.id)).toEqual([
+      'source',
+      'documentclass',
+      'document',
+    ]);
+    expect(blocked.brief).toContain('Main file: main.tex');
+    expect(blocked.brief).toContain('Do not invent authors');
+    expect(manuscriptValueSchema.parse(blocked).kind).toBe('venue-blocked');
+    expect(projects.snapshot().rootId).toBeNull();
+    await expect(
+      service.command({
+        type: 'apply-review',
+        projectId,
+        path,
+        venue: true,
+        expectedText: draft,
+        nextText: 'Unsafe change',
+      }),
+    ).rejects.toThrow();
+    expect(projects.buildContext(projectId).files.find((file) => file.path === path)?.text).toBe(
+      draft,
+    );
+
+    await writeFile(join(fresh, 'other.tex'), '\\section{Another candidate}');
+    await projects.refresh();
+    expect(await service.command(command)).toMatchObject({
+      kind: 'venue-blocked',
+      path: null,
+      blockers: [{ id: 'source' }],
+    });
+
+    const file = projects.snapshot().files.find((entry) => entry.path === path)!;
+    await projects.command({ type: 'root', fileId: file.id });
+    expect(await service.command(command)).toMatchObject({
+      kind: 'venue-blocked',
+      path,
+      blockers: [{ id: 'documentclass' }, { id: 'document' }],
+    });
+  });
+
+  it('previews, applies and checks the selected build root without touching main.tex', async () => {
+    const projectId = projects.snapshot().id;
+    const source =
+      '\\documentclass[\n12pt\n]{article}\\title{Keep me}\\author{Ada}\n\\begin{document}Chosen.\\end{document}';
+    await writeFile(join(root, 'chosen.tex'), source);
+    await projects.refresh();
+    const chosen = projects.snapshot().files.find((file) => file.path === 'chosen.tex')!;
+    await projects.command({ type: 'root', fileId: chosen.id });
+    const templateId = 'ieee-conference';
+    const preview = await service.command({ type: 'venue-preview', projectId, templateId });
+    expect(preview.kind).toBe('venue');
+    if (preview.kind !== 'venue') return;
+    expect(preview.path).toBe('chosen.tex');
+    expect(preview.expected).toBe(source);
+    expect(preview.next).toContain(
+      '\\documentclass[conference]{IEEEtran}\\title{Keep me}\\author{Ada}',
+    );
+    await service.command({
+      type: 'apply-review',
+      projectId,
+      path: preview.path,
+      venue: true,
+      expectedText: preview.expected,
+      nextText: preview.next,
+    });
+    await projects.refresh();
+    const files = projects.buildContext(projectId).files;
+    expect(files.find((f) => f.path === 'chosen.tex')?.text).toBe(preview.next);
+    expect(files.find((f) => f.path === 'main.tex')?.text).toContain(
+      '\\documentclass{article}\n\\begin{document}\nHello world.',
+    );
+    const check = await service.command({ type: 'template-check', projectId, templateId });
+    expect(check.kind).toBe('template-check');
+    if (check.kind === 'template-check')
+      expect(check.checks.find((c) => c.id === 'document-class')?.status).toBe('pass');
+  });
+
+  it('follows the effective magic root only when magic comments are enabled', async () => {
+    const projectId = projects.snapshot().id;
+    await writeFile(join(root, 'chapter.tex'), '% !TEX root = main.tex\n\\section{No class}');
+    await projects.refresh();
+    const chapter = projects.snapshot().files.find((file) => file.path === 'chapter.tex')!;
+    await projects.command({ type: 'root', fileId: chapter.id });
+    const command = { type: 'venue-preview' as const, projectId, templateId: 'article' };
+    const preview = await service.command(command);
+    expect(preview).toMatchObject({ kind: 'venue', path: 'main.tex' });
+    if (preview.kind !== 'venue') return;
+    await builds.settings(projectId, { ...builds.statusSync(projectId).settings, magic: false });
+    await expect(
+      service.command({
+        type: 'apply-review',
+        projectId,
+        venue: true,
+        path: preview.path,
+        expectedText: preview.expected,
+        nextText: preview.next,
+      }),
+    ).rejects.toThrow('build root changed');
+    expect(
+      projects.buildContext(projectId).files.find((file) => file.path === 'main.tex')?.text,
+    ).toBe(preview.expected);
+    expect(await service.command(command)).toMatchObject({
+      kind: 'venue-blocked',
+      path: 'chapter.tex',
+    });
   });
 
   it('previews a venue switch and checks template compliance', async () => {

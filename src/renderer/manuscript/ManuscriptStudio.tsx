@@ -1537,6 +1537,11 @@ function RevisionPanel(props: {
   const hunks = createMemo(() => (active() ? parseHunks(active()!.patch) : []));
   return (
     <div class="studio-revision">
+      <Show when={props.report.moreFiles || props.report.files.some((file) => file.truncated)}>
+        <p role="status">
+          This preview omits some changes. Use Export diff for the complete revision.
+        </p>
+      </Show>
       <ul class="studio-revision-files">
         <For each={props.report.files}>
           {(file) => (
@@ -1546,6 +1551,7 @@ function RevisionPanel(props: {
                 <span>{file.path}</span>
                 <small>
                   +{file.additions} −{file.deletions}
+                  {file.truncated ? ' · Partial preview' : ''}
                 </small>
               </button>
               <button

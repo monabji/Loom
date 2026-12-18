@@ -469,6 +469,7 @@ if (!locked) {
         if (request.kind === 'submission') {
           const result = await service.manuscript({
             type: 'submission-export',
+            archiveId: request.archiveId,
             projectId: request.projectId,
             ...(request.buildId ? { buildId: request.buildId } : {}),
           });
@@ -511,24 +512,14 @@ if (!locked) {
           if (!request.checkpointId)
             return failure('INVALID_REQUEST', 'Choose a checkpoint first.', false);
           const result = await service.manuscript({
-            type: 'revision',
+            type: 'revision-export',
             projectId: request.projectId,
             checkpointId: request.checkpointId,
           });
           if (!result.ok) return result;
-          if (result.value.kind !== 'revision')
+          if (result.value.kind !== 'revision-export')
             return failure('INVALID_RESPONSE', 'The revision was not produced.', false);
-          const text = [
-            `# Revision since ${result.value.label}`,
-            `# ${result.value.createdAt}`,
-            '',
-            ...result.value.files.flatMap((file) => [
-              `## ${file.status}: ${file.path} (+${file.additions} −${file.deletions})`,
-              file.patch,
-              '',
-            ]),
-          ].join('\n');
-          bytes = Buffer.from(text, 'utf8');
+          bytes = result.value.bytes;
         }
         await fs.writeFile(selected.filePath, bytes, { mode: 0o600 });
         await fs.chmod(selected.filePath, 0o600).catch(() => undefined);

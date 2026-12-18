@@ -81,7 +81,7 @@ function issue(
   };
 }
 
-function withoutComments(text: string): string {
+export function withoutComments(text: string): string {
   const chars = text.split('');
   for (let i = 0; i < chars.length; i++) {
     if (chars[i] !== '%') continue;

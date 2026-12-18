@@ -12,7 +12,14 @@ import { QualityService, builtinFormat } from '../src/services/manuscript/qualit
 import { ReviewService } from '../src/services/manuscript/review';
 import { RevisionService } from '../src/services/manuscript/revision';
 import { templateMetadata } from '../src/domain/templates';
-import type { ManuscriptComment } from '../src/contracts/manuscript';
+import { ManuscriptService } from '../src/services/manuscript/service';
+import { parseHunks } from '../src/renderer/manuscript/diff';
+import {
+  type ManuscriptComment,
+  manuscriptCommandSchema,
+  manuscriptValueSchema,
+  revisionReportSchema,
+} from '../src/contracts/manuscript';
 
 function comment(overrides: Partial<ManuscriptComment> = {}): ManuscriptComment {
   return {
@@ -300,6 +307,83 @@ describe('RevisionService', () => {
     history.close();
     store.close();
     await rm(directory, { recursive: true, force: true });
+  });
+
+  it('previews only complete hunks and exports changes beyond both UI limits', async () => {
+    const projectId = projects.snapshot().id;
+    const middle = 'unchanged\n'.repeat(16);
+    const before = 'old header\n' + middle + 'old tail\n';
+    const removed = 'removed text '.repeat(10_000) + 'removed end\n';
+    await writeFile(join(root, 'main.tex'), before);
+    await writeFile(join(root, 'removed.tex'), removed);
+    await projects.command({ type: 'refresh' });
+    const checkpoint =
+      (await projects.checkpointHistory('manual', 'Before changes', true)) ??
+      projects.historyList(projectId)[0]!;
+    await projects.command({
+      type: 'delete',
+      fileId: projects.snapshot().files.find((file) => file.path === 'removed.tex')!.id,
+    });
+    const after = 'new header\n' + middle + 'α'.repeat(270_000) + 'modified end\n';
+    const added = 'added text '.repeat(10_000) + 'added end\n';
+    await writeFile(join(root, 'main.tex'), after);
+    await writeFile(join(root, 'added.tex'), added);
+    await projects.command({ type: 'refresh' });
+
+    const service = new ManuscriptService(projects, builds, store);
+    const request = { projectId, checkpointId: checkpoint.id };
+    const report = revisionReportSchema.parse(
+      await service.command({ type: 'revision', ...request }),
+    );
+    expect(report.moreFiles).toBe(false);
+    expect(report.files).toHaveLength(3);
+    expect(report.files.every((file) => file.truncated)).toBe(true);
+    const modified = report.files.find((file) => file.path === 'main.tex')!;
+    expect(parseHunks(modified.patch)).toHaveLength(1);
+    expect(modified.patch).toContain('+new header');
+    expect(modified.patch).not.toContain('old tail');
+    expect(modified).toMatchObject({ additions: 2, deletions: 2 });
+    const command = manuscriptCommandSchema.parse({ type: 'revision-export', ...request });
+    const result = manuscriptValueSchema.parse(await service.command(command));
+    if (result.kind !== 'revision-export') throw new Error('Expected a revision diff.');
+    const exported = Buffer.from(result.bytes).toString('utf8');
+    expect(exported).toContain('+' + after.split('\n').at(-2)! + '\n');
+    expect(exported).toContain('+' + added);
+    expect(exported).toContain('-' + removed);
+    expect(parseHunks(exported)).toHaveLength(4);
+  });
+
+  it('exports every reviewed file even when the preview is full', async () => {
+    const projectId = projects.snapshot().id;
+    const checkpoint =
+      (await projects.checkpointHistory('manual', 'Original', true)) ??
+      projects.historyList(projectId)[0]!;
+    await Promise.all(
+      Array.from({ length: 201 }, (_, index) =>
+        writeFile(join(root, `part-${index}.tex`), `Part ${index}\n`),
+      ),
+    );
+    await projects.command({ type: 'refresh' });
+    const report = revisionReportSchema.parse(await revision.report(projectId, checkpoint.id));
+    expect(report.files).toHaveLength(200);
+    expect(report.moreFiles).toBe(true);
+    const exported = Buffer.from(await revision.exportDiff(projectId, checkpoint.id)).toString(
+      'utf8',
+    );
+    expect(exported.match(/^## added:/gm)).toHaveLength(201);
+    expect(exported).toContain('+Part 200\n');
+  });
+
+  it('rejects the export instead of hiding an unreadable checkpoint file', async () => {
+    const projectId = projects.snapshot().id;
+    const checkpoint =
+      (await projects.checkpointHistory('manual', 'Original', true)) ??
+      projects.historyList(projectId)[0]!;
+    const { hash } = projects.historyFiles(projectId, checkpoint.id)[0]!;
+    await writeFile(join(root, 'main.tex'), 'changed\n');
+    await projects.command({ type: 'refresh' });
+    await writeFile(join(directory, 'history', 'blobs', hash.slice(0, 2), hash), 'corrupt');
+    await expect(revision.exportDiff(projectId, checkpoint.id)).rejects.toThrow(/damaged/);
   });
 
   it('reports a modified file against a checkpoint and applies corrected text', async () => {
