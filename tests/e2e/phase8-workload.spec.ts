@@ -1,5 +1,6 @@
 import { chromiumSandbox } from './helpers/sandbox';
 import { _electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { cp, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -61,20 +62,24 @@ async function memorySnapshot(pid: number) {
   };
 }
 
-function cpuTicks(pid: number): number {
-  const pids = processTree(pid).map((record) => record.pid);
-  return pids.reduce((sum, child) => {
+function cpuTicks(pid: number) {
+  const ticks = new Map<number, { name: string; ticks: number }>();
+  for (const record of processTree(pid)) {
     try {
-      const stat = execFileSync('cat', [`/proc/${child}/stat`], { encoding: 'utf8' });
+      const stat = readFileSync(`/proc/${record.pid}/stat`, 'utf8');
       const fields = stat
         .slice(stat.lastIndexOf(')') + 2)
         .trim()
         .split(/\s+/);
-      return sum + Number(fields[11]) + Number(fields[12]);
+      ticks.set(record.pid, {
+        name: stat.slice(stat.indexOf('(') + 1, stat.lastIndexOf(')')),
+        ticks: Number(fields[11]) + Number(fields[12]),
+      });
     } catch {
-      return sum;
+      /* Exited while sampling. */
     }
-  }, 0);
+  }
+  return ticks;
 }
 
 test('opens and measures the packaged Phase 8 synthetic workload', async () => {
@@ -82,10 +87,11 @@ test('opens and measures the packaged Phase 8 synthetic workload', async () => {
   if (!workload) throw new Error('Missing LOOM_PHASE8_PROJECT.');
   const largeFilePath = join(workload, 'sections', 'large-file.tex');
   const originalLargeFile = await readFile(largeFilePath);
+  const small = process.env.LOOM_PHASE8_SMALL === '1';
+  const target = small ? 'large-file line 99' : 'large-file line 9999';
+  const record = small ? 'Synthetic research record 9' : 'Synthetic research record 4999';
   expect(
-    originalLargeFile
-      .toString('utf8')
-      .includes('% large-file line 9999: synthetic navigation workload'),
+    originalLargeFile.toString('utf8').includes(`% ${target}: synthetic navigation workload`),
     'The workload must contain the generated search target before launch; a previous benchmark may have overwritten it.',
   ).toBe(true);
   runDirectory = await mkdtemp(join(tmpdir(), 'loom-phase-8-workload-'));
@@ -94,6 +100,21 @@ test('opens and measures the packaged Phase 8 synthetic workload', async () => {
   // Typing replaces the selected search match and is saved to disk. Always
   // measure a private copy so repeat runs use identical, untouched inputs.
   await cp(workload, projectCopy, { recursive: true });
+  // Keep compilation out of the editor measurements, even on hosts with TeX.
+  await writeFile(
+    join(projectCopy, 'loom.build.json'),
+    JSON.stringify({
+      version: 1,
+      root: 'main.tex',
+      settings: {
+        engine: 'pdflatex',
+        bibliography: 'auto',
+        recipe: 'latexmk',
+        autoBuild: false,
+        delayMs: 1500,
+      },
+    }),
+  );
   const executable = process.env.LOOM_E2E_EXECUTABLE ?? resolve('release/linux-unpacked/loom');
   const env = Object.fromEntries(
     Object.entries(process.env).filter(
@@ -146,7 +167,7 @@ test('opens and measures the packaged Phase 8 synthetic workload', async () => {
     .click();
   const projectSearch = page.getByRole('textbox', { name: 'Search project text', exact: true });
   const projectSearchStart = performance.now();
-  await projectSearch.fill('large-file line 9999');
+  await projectSearch.fill(target);
   await projectSearch.press('Enter');
   const results = page.getByRole('region', { name: 'Project search results' });
   const largeFileHit = results.getByRole('button').filter({ hasText: 'large-file.tex' }).first();
@@ -154,15 +175,15 @@ test('opens and measures the packaged Phase 8 synthetic workload', async () => {
   const projectSearchMs = performance.now() - projectSearchStart;
   const navigationStart = performance.now();
   await largeFileHit.click();
-  await expect(editor).toContainText('large-file line 9999');
-  const tenThousandLineOpenMs = performance.now() - navigationStart;
+  await expect(editor).toContainText(target);
+  const navigationMs = performance.now() - navigationStart;
 
   await page.getByRole('button', { name: 'References', exact: true }).click();
   const referenceSearch = page.getByRole('textbox', { name: 'Search references', exact: true });
-  await referenceSearch.fill('Synthetic research record 4999');
+  await referenceSearch.fill(record);
   const bibliographySearchStart = performance.now();
   await page.getByRole('button', { name: 'Search', exact: true }).click();
-  await expect(page.getByText('Synthetic research record 4999', { exact: false })).toBeVisible();
+  await expect(page.getByText(record, { exact: false })).toBeVisible();
   const bibliographySearchMs = performance.now() - bibliographySearchStart;
   await page.keyboard.press('Escape');
 
@@ -210,12 +231,26 @@ test('opens and measures the packaged Phase 8 synthetic workload', async () => {
   if (!Number.isFinite(ticksPerSecond) || ticksPerSecond <= 0) {
     throw new Error('Could not determine Linux CPU ticks per second.');
   }
-  const idleStartTicks = cpuTicks(mainPid);
-  const idleStart = performance.now();
-  await page.waitForTimeout(5_000);
-  const idleMs = performance.now() - idleStart;
-  const idleCpuPercentOfOneCore =
-    ((cpuTicks(mainPid) - idleStartTicks) / ticksPerSecond / (idleMs / 1000)) * 100;
+  const idleSamples = [];
+  for (let index = 0; index < (process.env.LOOM_PHASE8_EXTENDED === '1' ? 5 : 1); index++) {
+    const before = cpuTicks(mainPid);
+    const start = performance.now();
+    await page.waitForTimeout(12_000);
+    const sampleDurationMs = performance.now() - start;
+    const byProcess: Record<string, number> = {};
+    for (const [pid, after] of cpuTicks(mainPid)) {
+      const prior = before.get(pid);
+      if (!prior) continue;
+      const percent =
+        ((after.ticks - prior.ticks) / ticksPerSecond / (sampleDurationMs / 1000)) * 100;
+      byProcess[after.name] = (byProcess[after.name] ?? 0) + percent;
+    }
+    idleSamples.push({
+      byProcess,
+      sampleDurationMs,
+      percentOfOneCore: Object.values(byProcess).reduce((sum, n) => sum + n, 0),
+    });
+  }
 
   const sortedTyping = [...typingToFrameMs].sort((a, b) => a - b);
   const p95 = sortedTyping[Math.ceil(sortedTyping.length * 0.95) - 1] ?? 0;
@@ -227,7 +262,8 @@ test('opens and measures the packaged Phase 8 synthetic workload', async () => {
     launchToServiceReadyMs,
     projectOpenToEditorMs,
     projectTextSearchMs: projectSearchMs,
-    tenThousandLineFileOpenMs: tenThousandLineOpenMs,
+    navigationMs,
+    navigationFileLines: small ? 100 : 10000,
     bibliographySearchEndToEndUiMs: bibliographySearchMs,
     keydownToNextAnimationFrameMs: {
       p50: sortedTyping[Math.floor(sortedTyping.length * 0.5)] ?? 0,
@@ -240,19 +276,19 @@ test('opens and measures the packaged Phase 8 synthetic workload', async () => {
     },
     postSaveSettleMs,
     settledCpuWithPeriodicRefresh: {
-      percentOfOneCore: idleCpuPercentOfOneCore,
-      sampleDurationMs: idleMs,
+      ...idleSamples[0],
+      idleSamples,
       ticksPerSecond,
-      projectRefreshIntervalMs: 1_000,
+      visibleSavedProjectRefreshIntervalMs: 10_000,
     },
     limitations: [
       'The supplied fixture is copied to a private temporary project before launch; copying warms filesystem caches and these timings do not measure cold I/O.',
       'The animation-frame delay is a renderer-side typing proxy, not display photon latency.',
       'Bibliography latency includes the UI action, IPC, project refresh, parsing, filtering and rendering; it is not isolated parsing or indexed-search performance.',
-      'CPU includes Electron descendants after save acknowledgment and a settling delay; the one-second project refresh remains active. Process exits/starts can affect cumulative tick deltas.',
+      'CPU includes Electron descendants after save acknowledgment and a settling delay; the ten-second fallback refresh remains active. Only processes present at both ends of each interval are counted.',
       'Memory snapshots use per-process Linux smaps_rollup PSS where readable; RSS is a process-tree sum that can double-count shared memory. Two snapshots do not establish memory growth, bounded caches or leaks.',
       'This run does not exercise the available local TeX toolchain, compile/agent-stream concurrency or repeated edit/build memory behavior.',
-      'The generated 200-page PDF is an ordinary source-folder asset, not a PDF.js build snapshot.',
+      'The generated PDF is an ordinary source-folder asset, not a PDF.js build snapshot.',
     ],
   };
   await mkdir(resolve('artifacts'), { recursive: true });

@@ -10,13 +10,18 @@ if (!outputArg) {
 const output = resolve(outputArg);
 const sectionDirectory = resolve(output, 'sections');
 const bibliographyPath = resolve(output, 'references.bib');
-const pdfPath = resolve(output, 'synthetic-200-pages.pdf');
+const pdfPath = resolve(
+  output,
+  process.argv.includes('--small') ? 'synthetic-2-pages.pdf' : 'synthetic-200-pages.pdf',
+);
 await mkdir(dirname(output), { recursive: true });
 await mkdir(output);
 await mkdir(sectionDirectory);
 
 const pad = (value) => String(value).padStart(4, '0');
-const sectionCount = 1000;
+const small = process.argv.includes('--small');
+const sectionCount = small ? 3 : 1000;
+const bibliographyEntries = small ? 10 : 5000;
 const linesPerSection = 100;
 const rootLines = [
   '\\documentclass{article}',
@@ -51,16 +56,16 @@ for (let section = 0; section < sectionCount; section++) {
 }
 
 const largeFileLines = [
-  '\\section{Ten thousand line source file}',
+  '\\section{Navigation source file}',
   ...Array.from(
-    { length: 9999 },
+    { length: small ? 99 : 9999 },
     (_, i) => `% large-file line ${i + 2}: synthetic navigation workload`,
   ),
 ];
 await writeFile(resolve(sectionDirectory, 'large-file.tex'), `${largeFileLines.join('\n')}\n`);
 
 const bibliography = Array.from(
-  { length: 5000 },
+  { length: bibliographyEntries },
   (_, i) =>
     `@article{Synthetic${pad(i + 1)},\n` +
     `  title = {Synthetic research record ${i + 1}},\n` +
@@ -72,7 +77,7 @@ const bibliography = Array.from(
 ).join('\n');
 await writeFile(bibliographyPath, bibliography);
 
-const pdfPageCount = 200;
+const pdfPageCount = small ? 2 : 200;
 const objects = [
   Buffer.from('<< /Type /Catalog /Pages 2 0 R >>'),
   null,
@@ -134,7 +139,7 @@ console.log(
       root: relative(output, resolve(output, 'main.tex')),
       sourceFiles,
       sourceLines,
-      bibliographyEntries: 5000,
+      bibliographyEntries,
       pdfPages: pdfPageCount,
       files: [bibliographyPath, pdfPath],
     },

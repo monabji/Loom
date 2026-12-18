@@ -3,7 +3,9 @@
 These are measured or structural changes, not benchmark marketing. Absolute
 numbers depend on project size, filesystem and hardware.
 
-## Measured
+See [the launch review](LAUNCH-REVIEW.md) for the latest desktop measurements and remaining costs.
+
+## Earlier measurements
 
 | Artifact                    |            Before |                       After |
 | --------------------------- | ----------------: | --------------------------: |
