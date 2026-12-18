@@ -1122,6 +1122,20 @@ export function Workspace() {
             const opened = await projects.choose({ projectId });
             if (opened) navigateLibrary(false);
           }}
+          onRenameProject={async (projectId, name) => {
+            if (!(await projects.saveSession())) return false;
+            const result = await projects.command({ type: 'rename-project', projectId, name });
+            return !!result?.ok;
+          }}
+          onDeleteProject={async (projectId, expectedPath) => {
+            if (!(await projects.saveSession())) return false;
+            const result = await projects.command({
+              type: 'delete-project',
+              projectId,
+              expectedPath,
+            });
+            return !!result?.ok;
+          }}
           onAppearance={() => setAppearanceOpen(true)}
           onMore={() => setDialog('projects')}
           onSettings={() => setDialog('settings')}

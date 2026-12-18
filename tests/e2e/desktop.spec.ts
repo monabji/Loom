@@ -911,8 +911,7 @@ test('file operations, root choice, search locations, find/replace and caret res
   await expect(
     page.getByRole('button', { name: 'sections/results.tex', exact: true }).first(),
   ).toBeVisible();
-  await page.getByRole('button', { name: 'Actions for sections/results.tex', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete sections/results.tex', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click();
   await page.getByRole('button', { name: 'Project file options', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Deleted files (1)', exact: true }).click();

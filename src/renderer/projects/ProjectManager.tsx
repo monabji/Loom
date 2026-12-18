@@ -3,7 +3,7 @@ import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-j
 import type { ProjectChoice, RecentProject } from '../../contracts/project';
 import { ActionMenu } from '../ui/ActionMenu';
 import { Icon } from '../ui/Icon';
-import { EmptyState, IconButton } from '../ui/primitives';
+import { EmptyState, IconButton, Modal } from '../ui/primitives';
 
 export function ProjectManager(props: {
   pending: boolean;
@@ -13,6 +13,8 @@ export function ProjectManager(props: {
   recovery?: { label: string; run: () => void } | null;
   onChoose: (choice: ProjectChoice) => void;
   onOpen: (id: string) => Promise<void>;
+  onRenameProject: (id: string, name: string) => Promise<boolean>;
+  onDeleteProject: (id: string, expectedPath: string) => Promise<boolean>;
   onAppearance: () => void;
   onMore: () => void;
   onSettings: () => void;
@@ -25,6 +27,13 @@ export function ProjectManager(props: {
   const [query, setQuery] = createSignal('');
   const [view, setView] = createSignal<'list' | 'grid'>('list');
   const [sort, setSort] = createSignal<'recent' | 'name'>('recent');
+  const [editing, setEditing] = createSignal<{
+    type: 'rename' | 'delete';
+    entry: RecentProject;
+  } | null>(null);
+  const [projectName, setProjectName] = createSignal('');
+  const [operationError, setOperationError] = createSignal('');
+  const [operating, setOperating] = createSignal(false);
   let input!: HTMLInputElement;
   let disposed = false;
   let generation = 0;
@@ -93,6 +102,36 @@ export function ProjectManager(props: {
           entry.lastOpened,
         )
       : 'Previously opened';
+  const beginOperation = (type: 'rename' | 'delete', entry: RecentProject) => {
+    setEditing({ type, entry });
+    setProjectName(entry.name);
+    setOperationError('');
+  };
+  const submitOperation = async (event: SubmitEvent) => {
+    event.preventDefault();
+    const operation = editing();
+    if (!operation || operating()) return;
+    setOperating(true);
+    setOperationError('');
+    try {
+      const success =
+        operation.type === 'rename'
+          ? await props.onRenameProject(operation.entry.id, projectName().trim())
+          : await props.onDeleteProject(operation.entry.id, operation.entry.path);
+      if (!success) {
+        setOperationError(
+          props.error || 'The project could not be updated. Refresh the library and try again.',
+        );
+        return;
+      }
+      setEditing(null);
+      await refresh();
+    } catch {
+      setOperationError('Project operation interrupted. Refresh the library.');
+    } finally {
+      setOperating(false);
+    }
+  };
   return (
     <div class="project-manager">
       <aside class="library-sidebar" aria-label="Project library">
@@ -303,29 +342,48 @@ export function ProjectManager(props: {
               <For each={filtered()}>
                 {(entry) => (
                   <li>
-                    <button
-                      class="library-project"
-                      disabled={props.pending}
-                      onClick={() => void props.onOpen(entry.id)}
-                      aria-label={`Open ${entry.name}`}
-                    >
-                      <span class="library-document" aria-hidden="true">
-                        <Icon name="fileText" size={30} />
-                      </span>
-                      <span class="library-project-info">
-                        <strong>{entry.name}</strong>
-                        <span class="library-path" title={entry.path}>
-                          {entry.path}
+                    <div class="library-project-row">
+                      <button
+                        class="library-project"
+                        disabled={props.pending}
+                        onClick={() => void props.onOpen(entry.id)}
+                        aria-label={`Open ${entry.name}`}
+                      >
+                        <span class="library-document" aria-hidden="true">
+                          <Icon name="fileText" size={30} />
                         </span>
-                        <Show when={!entry.available}>
-                          <span class="library-missing">
-                            Folder unavailable · Reconnect or restore its folder
+                        <span class="library-project-info">
+                          <strong>{entry.name}</strong>
+                          <span class="library-path" title={entry.path}>
+                            {entry.path}
                           </span>
-                        </Show>
-                      </span>
-                      <span class="library-date">{openedDate(entry)}</span>
-                      <Icon name="chevron" size={17} />
-                    </button>
+                          <Show when={!entry.available}>
+                            <span class="library-missing">
+                              Folder unavailable · Reconnect or restore its folder
+                            </span>
+                          </Show>
+                        </span>
+                        <span class="library-date">{openedDate(entry)}</span>
+                        <Icon name="chevron" size={17} />
+                      </button>
+                      <ActionMenu
+                        label={`Actions for ${entry.name}`}
+                        disabled={props.pending || !entry.available}
+                        actions={[
+                          {
+                            label: 'Rename project',
+                            icon: 'edit',
+                            run: () => beginOperation('rename', entry),
+                          },
+                          {
+                            label: 'Delete project',
+                            icon: 'trash',
+                            danger: true,
+                            run: () => beginOperation('delete', entry),
+                          },
+                        ]}
+                      />
+                    </div>
                   </li>
                 )}
               </For>
@@ -347,6 +405,88 @@ export function ProjectManager(props: {
           </button>
         </footer>
       </main>
+      <Modal
+        open={editing()?.type === 'rename'}
+        title="Rename project"
+        initialFocus="input"
+        onClose={() => {
+          if (!operating()) setEditing(null);
+        }}
+      >
+        <form onSubmit={(event) => void submitOperation(event)}>
+          <label class="form-field">
+            Project folder name
+            <input
+              aria-label="Project folder name"
+              onFocus={(e) => e.currentTarget.select()}
+              value={projectName()}
+              maxLength={120}
+              disabled={operating()}
+              onInput={(event) => {
+                setProjectName(event.currentTarget.value);
+                setOperationError('');
+              }}
+            />
+          </label>
+          <p class="muted">This renames the folder on disk and updates Loom’s project library.</p>
+          <Show when={operationError()}>
+            <p class="inline-error" role="alert">
+              {operationError()}
+            </p>
+          </Show>
+          <div class="modal-actions">
+            <button
+              type="button"
+              class="secondary-button"
+              disabled={operating()}
+              onClick={() => setEditing(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              class="primary-button"
+              disabled={operating() || !projectName().trim()}
+            >
+              {operating() ? 'Renaming…' : 'Rename project'}
+            </button>
+          </div>
+        </form>
+      </Modal>
+      <Modal
+        open={editing()?.type === 'delete'}
+        title="Delete project?"
+        initialFocus=".secondary-button"
+        onClose={() => {
+          if (!operating()) setEditing(null);
+        }}
+      >
+        <form onSubmit={(event) => void submitOperation(event)}>
+          <p>
+            Move <strong>{editing()?.entry.name}</strong> and its entire folder to system Trash? You
+            can restore it from Trash.
+          </p>
+          <p class="muted project-delete-path">{editing()?.entry.path}</p>
+          <Show when={operationError()}>
+            <p class="inline-error" role="alert">
+              {operationError()}
+            </p>
+          </Show>
+          <div class="modal-actions">
+            <button
+              type="button"
+              class="secondary-button"
+              disabled={operating()}
+              onClick={() => setEditing(null)}
+            >
+              Cancel
+            </button>
+            <button type="submit" class="danger-button" disabled={operating()}>
+              {operating() ? 'Moving…' : 'Move to Trash'}
+            </button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

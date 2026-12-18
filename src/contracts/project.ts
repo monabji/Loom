@@ -18,6 +18,20 @@ export const projectCommandSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('reopen'), projectId: id }).strict(),
   z
     .object({
+      type: z.literal('rename-project'),
+      projectId: id,
+      name: z.string().trim().min(1).max(120),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('delete-project'),
+      projectId: id,
+      expectedPath: z.string().min(1).max(4096),
+    })
+    .strict(),
+  z
+    .object({
       type: z.literal('sync'),
       fileId: id,
       baseline: z.string().nullable(),

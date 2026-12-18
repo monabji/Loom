@@ -1127,9 +1127,7 @@ test('picker reports a partial import without attaching an unimported file', asy
   await stubNativeOpenDialog([first, invalid]);
   await page.getByRole('button', { name: 'Attach paper files or images' }).click();
   await expect(page.getByRole('alert')).toContainText('Already copied: first.png');
-  await expect(
-    page.getByRole('button', { name: 'Remove attached file first.png' }),
-  ).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Remove attached file first.png' })).toHaveCount(0);
   expect(await readFile(join(root, 'first.png'))).toEqual(bytes);
   expect(await readFile(invalid, 'utf8')).toBe('not an image');
 });

@@ -1171,8 +1171,15 @@ kbd {
   margin-right: 3px;
 }
 .file-entry > .icon-button:not(.action-menu-trigger) {
+  width: 24px;
+  height: 24px;
   flex-shrink: 0;
+  padding: 4px;
   margin-right: 3px;
+}
+.file-entry > .icon-button:not(.action-menu-trigger) svg {
+  width: 14px;
+  height: 14px;
 }
 .file-entry > .icon-button:not(.action-menu-trigger):hover:not(:disabled) {
   color: var(--error);

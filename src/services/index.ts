@@ -145,7 +145,35 @@ const native = z.union([
 const request = z
   .object({ type: z.literal('project'), id: z.string(), command: z.unknown() })
   .strict();
+// The project queue stays locked until Electron confirms the move to Trash.
+let pendingTrash: { id: string; finish: (ok: boolean) => void } | undefined;
+function moveToTrash(id: string, path: string) {
+  return new Promise<void>((resolve, reject) => {
+    pendingTrash = {
+      id,
+      finish: (ok) =>
+        ok
+          ? resolve()
+          : reject(
+              new Error(
+                'Could not move the folder to system Trash. Check folder permissions and try again.',
+              ),
+            ),
+    };
+    port.postMessage({ type: 'trash-project', id, path });
+  });
+}
 port.on('message', (event: { data: unknown }) => {
+  if (pendingTrash) {
+    const reply = z
+      .object({ type: z.literal('trash-result'), id: z.literal(pendingTrash.id), ok: z.boolean() })
+      .safeParse(event.data);
+    if (reply.success) {
+      pendingTrash.finish(reply.data.ok);
+      pendingTrash = undefined;
+      return;
+    }
+  }
   const ping = serviceRequestSchema.safeParse(event.data);
   if (ping.success) {
     port.postMessage({ type: 'pong', id: ping.data.id, pid: process.pid, version: APP_VERSION });
@@ -709,6 +737,8 @@ port.on('message', (event: { data: unknown }) => {
               'import-image',
               'native-import-image',
               'native-import-file',
+              'rename-project',
+              'delete-project',
               'rename',
               'delete',
               'restore',
@@ -739,10 +769,23 @@ port.on('message', (event: { data: unknown }) => {
             else if (c.type === 'native-import-folder')
               value = await projects.importFolder(c.path, c.destination!);
             else value = await projects.importZip(c.path, c.destination!);
-          } else value = await projects.command(projectCommandSchema.parse(parsed.data.command));
+          } else {
+            const command = projectCommandSchema.parse(parsed.data.command);
+            value =
+              command.type === 'delete-project'
+                ? await projects.deleteProject(command.projectId, command.expectedPath, (path) =>
+                    moveToTrash(parsed.data.id, path),
+                  )
+                : await projects.command(command);
+          }
           const location = projects.nativeLocation();
-          if (previousProject !== location?.projectId) language.dispose();
+          if (
+            previousProject !== location?.projectId ||
+            rawCommand.command?.type === 'rename-project'
+          )
+            language.dispose();
           if (location) port.postMessage({ type: 'project-context', ...location });
+          else port.postMessage({ type: 'project-context-cleared' });
           port.postMessage({
             type: 'project-result',
             id: parsed.data.id,

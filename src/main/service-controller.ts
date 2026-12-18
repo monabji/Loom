@@ -38,7 +38,11 @@ export class ServiceController {
   private agentInterruptedListeners = new Set<(projectId: string) => void>();
   private projectPending = new Map<
     string,
-    { resolve: (result: ProjectResult) => void; timer: ReturnType<typeof setTimeout> }
+    {
+      resolve: (result: ProjectResult) => void;
+      trash?: (path: string) => Promise<void>;
+      timer: ReturnType<typeof setTimeout>;
+    }
   >();
   private researchPending = new Map<
     string,
@@ -260,6 +264,26 @@ export class ServiceController {
           this.projectLocation = { projectId: data.projectId, path: data.path };
           return;
         }
+        if (data.type === 'trash-project') {
+          const pending = this.projectPending.get(data.id);
+          const transport = this.transport;
+          if (!pending?.trash || !transport) return;
+          const trash = pending.trash;
+          delete pending.trash;
+          const reply = (ok: boolean) => {
+            if (this.transport === transport)
+              transport.postMessage({ type: 'trash-result', id: data.id, ok });
+          };
+          void trash(data.path).then(
+            () => reply(true),
+            () => reply(false),
+          );
+          return;
+        }
+        if (data.type === 'project-context-cleared') {
+          this.projectLocation = null;
+          return;
+        }
         if (data.type === 'project-changed') {
           for (const listener of this.projectListeners) listener(data.projectId);
           return;
@@ -346,7 +370,7 @@ export class ServiceController {
     });
   }
 
-  async project(command: unknown): Promise<ProjectResult> {
+  async project(command: unknown, trash?: (path: string) => Promise<void>): Promise<ProjectResult> {
     const ready = await this.start();
     if (!ready.ok) return ready;
     if (this.projectPending.size >= 32) return failure('BUSY', 'Too many project operations.');
@@ -379,7 +403,7 @@ export class ServiceController {
         if (clone) this.gitMutationsPending--;
         resolve(result);
       };
-      this.projectPending.set(id, { resolve: complete, timer });
+      this.projectPending.set(id, { resolve: complete, timer, trash });
       try {
         this.transport!.postMessage({ type: 'project', id, command });
       } catch {

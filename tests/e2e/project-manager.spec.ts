@@ -279,3 +279,44 @@ test('visible back navigation animates both ways, preserves the live workspace a
   await expect(editor).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Your projects', exact: true })).not.toBeVisible();
 });
+
+test('project actions rename the folder and only close the project after Trash succeeds', async () => {
+  await create('Original');
+  await library();
+  const action = async (name: string, label: string) => {
+    await page.getByRole('button', { name: 'Actions for ' + name, exact: true }).click();
+    await page.getByRole('menuitem', { name: label }).click();
+  };
+  await action('Original', 'Rename project');
+  await page.getByLabel('Project folder name').fill('New name');
+  await page.getByRole('button', { name: 'Rename project' }).click();
+  await expect(page.getByText('New name is open')).toBeVisible();
+  const folder = join(dir, 'New name');
+  const content = await readFile(join(folder, 'main.tex'), 'utf8');
+  await page.getByRole('button', { name: 'Grid view' }).click();
+  await action('New name', 'Delete project');
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await app.evaluate(({ shell }) => {
+    shell.trashItem = async () => {
+      throw new Error('Trash unavailable');
+    };
+  });
+  await action('New name', 'Delete project');
+  const move = page.getByRole('button', { name: 'Move to Trash' });
+  await move.click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toContainText('system Trash');
+  expect(await readFile(join(folder, 'main.tex'), 'utf8')).toBe(content);
+  await app.evaluate(
+    ({ shell }, target) => {
+      shell.trashItem = async (path) => {
+        await process.getBuiltinModule('fs').promises.rename(path, target);
+      };
+    },
+    join(dir, 'Trash'),
+  );
+  await move.click();
+  await expect(page.getByRole('heading', { name: 'A place for your next paper' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Return to workspace' })).toHaveCount(0);
+  expect(await readFile(join(dir, 'Trash', 'main.tex'), 'utf8')).toBe(content);
+  await create('New name');
+});

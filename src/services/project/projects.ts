@@ -3,6 +3,7 @@ import {
   portableBuildSchema,
   type BuildSettings,
 } from '../../contracts/latex';
+import { homedir } from 'node:os';
 import { constants, promises as fs, watch, type BigIntStats, type FSWatcher } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
@@ -526,6 +527,104 @@ export class ProjectService {
         return { ...entry, available };
       }),
     );
+  }
+  private async projectFolder(projectId: string) {
+    const entries = this.store.recentProjects();
+    const entry = entries.find((e) => e.id === projectId);
+    if (!entry) throw new Error('This project is no longer in the library.');
+    const root = entry.path;
+    await assertCanonicalRoot(root);
+    if (
+      !(await fs.stat(root)).isDirectory() ||
+      dirname(root) === root ||
+      root === homedir() ||
+      process.cwd() === root ||
+      process.cwd().startsWith(root + sep) ||
+      this.store.directory === root ||
+      this.store.directory.startsWith(root + sep)
+    )
+      throw new Error('This folder cannot be moved from Loom.');
+    if (entries.some((e) => e.path.startsWith(root + sep)))
+      throw new Error('This folder contains another Loom project. Move the nested project first.');
+    if (this.project?.id === projectId) {
+      if (this.snapshot().files.some((f) => !f.deleted && (f.conflict || !f.saved)))
+        throw new Error('Save pending changes and resolve conflicts before moving this project.');
+      await this.historyQueue;
+    }
+    return root;
+  }
+  private async renameLibraryProject(projectId: string, requestedName: string) {
+    const root = await this.projectFolder(projectId);
+    const name = requestedName.trim();
+    if (
+      !name ||
+      name.length > 120 ||
+      name === '.' ||
+      name === '..' ||
+      /[\\/:*?"<>|\0-\x1f]/.test(name) ||
+      reservedSegment(name)
+    )
+      throw new Error('Use a project name without path separators or reserved characters.');
+    const destination = join(dirname(root), name);
+    if (destination === root) return this.project?.id === projectId ? this.snapshot() : null;
+    if (this.store.load(destination))
+      throw new Error('Another project already uses that folder name.');
+    try {
+      await fs.lstat(destination);
+      throw new Error('A file or folder with that name already exists.');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    const open = this.project?.id === projectId;
+    const project: Project = open ? this.project! : JSON.parse(this.store.load(root) ?? 'null');
+    if (project?.id !== projectId)
+      throw new Error('Project identity changed. Refresh the library.');
+    const value = JSON.stringify({ ...project, name });
+    if (open) this.unwatchProject();
+    try {
+      await fs.rename(root, destination);
+      try {
+        this.store.moveProject(root, destination, projectId, name, value);
+      } catch (error) {
+        await fs.rename(destination, root);
+        throw error;
+      }
+      if (open) {
+        this.root = destination;
+        project.name = name;
+      }
+    } finally {
+      if (open) this.watchProject();
+    }
+    return open ? this.snapshot() : null;
+  }
+  async deleteProject(
+    projectId: string,
+    expectedPath: string,
+    trash: (path: string) => Promise<void>,
+  ) {
+    const root = await this.projectFolder(projectId);
+    if (root !== expectedPath) throw new Error('Project location changed. Refresh the library.');
+    const open = this.project?.id === projectId;
+    if (open) this.unwatchProject();
+    try {
+      await trash(root);
+    } catch (error) {
+      if (open) this.watchProject();
+      throw error;
+    }
+    if (open) {
+      for (const document of this.documents.values()) document.destroy();
+      this.documents.clear();
+      this.project = null;
+      this.root = '';
+      this.loadedId = '';
+      this.scanCache.clear();
+      this.indexed = null;
+    }
+    if (open) this.resetHistory();
+    this.store.forgetProject(root, projectId);
+    return null;
   }
   async reopen(projectId: string) {
     const entry = this.store.recentProjects().find((entry) => entry.id === projectId);
@@ -1112,6 +1211,10 @@ export class ProjectService {
   async command(command: ProjectCommand): Promise<ProjectSnapshot | null> {
     if (command.type === 'reopen') return this.reopen(command.projectId);
     if (command.type === 'library') throw new Error('Use the library result boundary.');
+    if (command.type === 'rename-project')
+      return this.renameLibraryProject(command.projectId, command.name);
+    if (command.type === 'delete-project')
+      throw new Error('Project deletion requires system Trash.');
     if (command.type === 'current') return this.current();
     if (!this.project) await this.current();
     if (!this.project) throw new Error('Open a project first.');

@@ -5,7 +5,7 @@ import { pathMatch, textMatches } from '../../domain/search';
 import type { SearchHit } from '../../contracts/project';
 export class MetadataStore {
   readonly db: DatabaseSync;
-  constructor(directory: string) {
+  constructor(readonly directory: string) {
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     this.db = new DatabaseSync(join(directory, 'metadata.sqlite'));
     this.db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;');
@@ -45,6 +45,36 @@ export class MetadataStore {
         'SELECT path,id,name,last_opened AS lastOpened FROM project_library ORDER BY last_opened DESC,path',
       )
       .all() as Array<{ path: string; id: string; name: string; lastOpened: number }>;
+  }
+  moveProject(oldPath: string, newPath: string, id: string, name: string, value: string): void {
+    this.db.exec('BEGIN');
+    try {
+      this.db
+        .prepare('UPDATE projects SET path=?, value=? WHERE path=?')
+        .run(newPath, value, oldPath);
+      this.db
+        .prepare('UPDATE project_library SET path=?,name=? WHERE path=? AND id=?')
+        .run(newPath, name, oldPath, id);
+      this.db.prepare('UPDATE file_index SET project=? WHERE project=?').run(newPath, oldPath);
+      if (this.get('lastProject') === oldPath) this.set('lastProject', newPath);
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+  forgetProject(path: string, id: string): void {
+    this.db.exec('BEGIN');
+    try {
+      this.db.prepare('DELETE FROM project_library WHERE path=? AND id=?').run(path, id);
+      this.db.prepare('DELETE FROM file_index WHERE project=?').run(path);
+      this.db.prepare('DELETE FROM projects WHERE path=?').run(path);
+      if (this.get('lastProject') === path) this.set('lastProject', '');
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
   }
   index(project: string, files: Array<{ id: string; path: string; content: string }>): void {
     const rows = this.db

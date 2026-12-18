@@ -102,8 +102,8 @@ export function createProjectWorkspace(
   const file = () => project()?.files.find((f) => f.id === active()),
     live = (id: string) => docs.get(id);
   function accept(snapshot: ProjectSnapshot | null, ack?: { id: string; text: string }) {
-    if (!snapshot) return;
-    if (project()?.id !== snapshot.id) {
+    if (project()?.id !== snapshot?.id) {
+      clearTimeout(preferencesTimer);
       for (const t of timers.values()) clearTimeout(t);
       timers.clear();
       for (const d of docs.values()) {
@@ -120,6 +120,11 @@ export function createProjectWorkspace(
       setFont(14);
       setWrap(true);
       setStoredLayout(null);
+      if (!snapshot) {
+        setProject(null);
+        setVersion((v) => v + 1);
+        return;
+      }
       try {
         const p = JSON.parse(snapshot.preferences ?? '{}');
         if (typeof p.font === 'number' && p.font >= 11 && p.font <= 24) setFont(p.font);
@@ -149,6 +154,7 @@ export function createProjectWorkspace(
         /* Defaults preserve usability. */
       }
     }
+    if (!snapshot) return;
     for (const f of snapshot.files) {
       const d = docs.get(f.id);
       if (!d || !d.initialized || !f.loaded) continue;
@@ -196,7 +202,8 @@ export function createProjectWorkspace(
       if (disposed) return;
       if (result.ok) {
         if (!recovery() || recovery()?.operation === c.type) setError('');
-        accept(result.value, ack);
+        if (result.value || (c.type === 'delete-project' && project()?.id === c.projectId))
+          accept(result.value, ack);
       } else {
         const path = 'fileId' in c && project()?.files.find((f) => f.id === c.fileId)?.path;
         const message = path ? path + ' — ' + result.error.message : result.error.message;
@@ -488,8 +495,8 @@ export function createProjectWorkspace(
           ? await window.loom.chooseProject(choice)
           : await window.loom.project({ type: 'reopen', projectId: choice.projectId });
       if (result.ok) {
-        accept(result.value);
         if (result.value) {
+          accept(result.value);
           setError('');
           report(`Opened ${result.value.name}.`);
           return result.value;

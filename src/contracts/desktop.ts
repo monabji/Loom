@@ -190,6 +190,8 @@ export const serviceMessageSchema = z.discriminatedUnion('type', [
   z
     .object({ type: z.literal('project-context'), projectId: z.string(), path: z.string() })
     .strict(),
+  z.object({ type: z.literal('project-context-cleared') }).strict(),
+  z.object({ type: z.literal('trash-project'), id: z.string(), path: z.string() }).strict(),
   z.object({ type: z.literal('project-changed'), projectId: z.string() }).strict(),
   z
     .object({ type: z.literal('project-result'), id: z.string(), result: projectResultSchema })

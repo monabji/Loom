@@ -374,11 +374,19 @@ if (!locked) {
       if (window && !window.isDestroyed())
         window.webContents.send(channels.agentInterrupted, { projectId });
     });
-    ipcMain.handle(channels.project, (event, payload: unknown) => {
+    ipcMain.handle(channels.project, async (event, payload: unknown) => {
       if (!trustedSender(event))
         return failure('FORBIDDEN', 'This window cannot access projects.', false);
       const command = projectCommandSchema.safeParse(payload);
       if (!command.success) return failure('INVALID_REQUEST', 'Invalid project command.', false);
+      if (command.data.type === 'delete-project') {
+        const { expectedPath } = command.data;
+        return service.project(command.data, async (path) => {
+          if (path !== expectedPath || (await fs.realpath(path)) !== path)
+            throw new Error('Project folder changed.');
+          await shell.trashItem(path);
+        });
+      }
       return service.project(command.data);
     });
     ipcMain.handle(channels.history, (event, payload: unknown) => {

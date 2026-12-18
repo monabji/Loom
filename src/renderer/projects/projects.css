@@ -208,6 +208,20 @@
   padding: 0 28px 24px;
   margin: 0;
 }
+.library-project-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.library-project-row > .library-project {
+  flex: 1;
+  min-width: 0;
+}
+.library-project-row > .action-menu-trigger {
+  flex-shrink: 0;
+  margin-left: 8px;
+}
 .library-project {
   display: flex;
   align-items: center;
@@ -275,6 +289,16 @@
   text-align: center;
   height: 100%;
 }
+.library-grid .library-project-row {
+  display: block;
+  height: 100%;
+}
+.library-grid .library-project-row > .action-menu-trigger {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  margin: 0;
+}
 .library-grid .library-document {
   width: 105px;
   height: 135px;
@@ -297,6 +321,9 @@
 }
 .library-footer > span {
   flex: 1;
+}
+.project-delete-path {
+  overflow-wrap: anywhere;
 }
 .library-footer button {
   font-size: 12px;
