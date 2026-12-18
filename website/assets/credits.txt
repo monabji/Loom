@@ -1,0 +1,31 @@
+# Loom · Orbit IV
+
+Original music and sound design for Loom. Computer Modern titles typeset with pdfLaTeX. The closing lockup uses the official [Loom identity](https://github.com/monabji/Loom/tree/main/design/brand). The project’s trademark policy applies.
+
+## Motion footage
+
+- [Moon Phase and Libration, 2025](https://svs.gsfc.nasa.gov/5415/) by Ernie Wright, NASA’s Scientific Visualization Studio. North-up animated visualization based on Lunar Reconnaissance Orbiter data.
+- [One Year in the Life of Earth](https://svs.gsfc.nasa.gov/12312/) by NASA Goddard. Earth Polychromatic Imaging Camera on the DSCOVR satellite.
+- [Hubble Maps Jupiter in 4K Ultra HD](https://svs.gsfc.nasa.gov/12021/) by NASA Goddard. Hubble imagery by NASA, ESA and the OPAL team, including A. Simon (GSFC), M. Wong (UC Berkeley) and G. Orton (JPL).
+- [SDO Year 6](https://svs.gsfc.nasa.gov/12144/) by NASA Goddard and the Solar Dynamics Observatory. The solar footage has been false-colored in cyan.
+
+Excerpts were retimed, cropped and graded. No NASA audio or endorsement. The opening registration rings, orbital projection and travelling waves are original animations.
+
+## References
+
+[Opus 5.5](https://www.youtube.com/watch?v=1f13Bl1sYkw) and [Fable 5.2](https://www.youtube.com/watch?v=6a1QSJlsYpU) informed the pacing and match cuts. Their footage and recordings are absent from the film.
+
+## Scientific figures
+
+PLOS ONE figures licensed under [Creative Commons Attribution](https://creativecommons.org/licenses/by/4.0/). The edit crops, rotates, masks and recolors the originals. Follow the DOI links for the original labels, data and scientific context. Include the credits with published copies.
+
+- Winnie S Liang et al. [Genome-Wide Characterization of Pancreatic Adenocarcinoma Patients Using Next Generation Sequencing](https://doi.org/10.1371/journal.pone.0043192.g001)
+- Nadja Korotkova et al. [Variability among the Most Rapidly Evolving Plastid Genomic Regions is Lineage-Specific: Implications of Pairwise Genome Comparisons in Pyrus (Rosaceae) and Other Angiosperms for Marker Choice](https://doi.org/10.1371/journal.pone.0112998.g003)
+- Paul H Williams et al. [Genes Suggest Ancestral Colour Polymorphisms Are Shared across Morphologically Cryptic Species in Arctic Bumblebees](https://doi.org/10.1371/journal.pone.0144544.g001)
+- Dorota Wrońska-Pilarek et al. [Comparative Pollen Morphological Analysis and Its Systematic Implications on Three European Oak (Quercus L., Fagaceae) Species and Their Spontaneous Hybrids](https://doi.org/10.1371/journal.pone.0161762.g002)
+- Sándor Juhász et al. [Brokering the core and the periphery: Creative success and collaboration networks in the film industry](https://doi.org/10.1371/journal.pone.0229436.g005)
+- Sheng Miao et al. [Dynamic base stations selection method for passive location based on GDOP](https://doi.org/10.1371/journal.pone.0272487.g010)
+- Nasreen Zulfiqar et al. [Securing digital images: A chaos-driven scrambling algorithm using the Rössler system](https://doi.org/10.1371/journal.pone.0326202.g028)
+- Sakhr A S Alotaibi et al. [The wrapping Epanechnikov exponential distribution: A novel flexible model for asymmetric circular data](https://doi.org/10.1371/journal.pone.0331906.g001)
+- Thomas E Diaz et al. [Leveraging bioinformatics approaches for drug repositioning in space radiation protection](https://doi.org/10.1371/journal.pone.0357889.g003)
+- Bao-cun Zhang, Jian Zhang and Li Sun. [Streptococcus iniae SF1 — Complete Genome Sequence, Proteomic Profile, and Immunoprotective Antigens](https://doi.org/10.1371/journal.pone.0091324.g001)
