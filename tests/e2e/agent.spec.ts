@@ -1004,9 +1004,7 @@ test('picker copies outside images and retains project files in a mixed selectio
   expect(await readFile(external)).toEqual(bytes);
   await expect(page.getByText('1 file copied into this paper.')).toBeVisible();
   await expect(page.locator('.cm-editor')).toBeVisible();
-  await expect(
-    page.getByRole('button', { name: 'More workspace actions', exact: true }),
-  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Scientific tools', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Attach paper files or images' })).toBeInViewport();
   await page.evaluate(
     () =>
@@ -1223,7 +1221,7 @@ test('pasting an image saves an ordinary project asset and keeps clipboard text'
   ).toBeVisible();
   await page.getByRole('button', { name: 'Show conversation' }).click();
   await expect(input).toBeVisible();
-  await expect(page.locator('.cm-editor')).toBeVisible();
+  await expect(image).toBeVisible();
   await expect(page.getByRole('button', { name: 'Send to agent' })).toBeVisible();
   await expect(page.getByText(/This model does not report image support/)).toBeVisible();
   await page.screenshot({
@@ -1231,6 +1229,8 @@ test('pasting an image saves an ordinary project asset and keeps clipboard text'
     animations: 'disabled',
   });
   await page.getByRole('button', { name: 'Close image' }).click();
+  await page.getByText('Hide conversation', { exact: true }).click();
+  await expect(page.locator('.cm-editor')).toBeVisible();
   await expect(image).toHaveCount(0);
   const thumbnail = page.getByRole('button', { name: `View image ${name}` }).locator('img');
   const originalThumbnail = await thumbnail.getAttribute('src');
@@ -1757,10 +1757,9 @@ test('scientific request templates preserve the draft and selected source', asyn
   await input.fill('My existing note.');
   await page.locator('.cm-content').click();
   await page.keyboard.press('Control+a');
-  await page.getByRole('button', { name: 'More workspace actions', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Scientific tools', exact: true }).click();
-  const dialog = page.getByRole('dialog', { name: 'Workspace tools' });
-  await expect(dialog.getByRole('heading', { name: 'Scientific content' })).toBeVisible();
+  await page.getByRole('button', { name: 'Scientific tools', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Scientific tools' });
+  await expect(dialog.getByRole('heading', { name: 'Draft with the assistant' })).toBeVisible();
   await page.screenshot({
     path: resolve('artifacts/phase-6-scientific-tools-small.png'),
     animations: 'disabled',
@@ -1775,8 +1774,7 @@ test('scientific request templates preserve the draft and selected source', asyn
   await page.locator('.cm-content').click();
   await page.keyboard.press('Control+Home');
   await page.keyboard.press('Shift+End');
-  await page.getByRole('button', { name: 'More workspace actions', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Scientific tools', exact: true }).click();
+  await page.getByRole('button', { name: 'Scientific tools', exact: true }).click();
   await dialog.getByRole('button', { name: 'Revise notation' }).click();
   await expect(page.getByText(/previously attached passage was retained/)).toBeVisible();
   await expect(input).toHaveValue(
