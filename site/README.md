@@ -19,8 +19,8 @@ The site uses relative paths and can be hosted from the repository root with Git
 static host. The Linux download and source links point to the main [Loom repository](https://github.com/monabji/Loom).
 Windows availability is shown as coming soon until a supported installer is published.
 
-The desktop screenshots were captured from Loom's actual workspace in each of its six themes in
-both light and dark mode. The sample paper is typeset in a two-column IEEE style, with a Kalman
+The desktop screenshots were captured from Loom's actual workspace in light mode. The sample
+paper is typeset in a two-column IEEE style, with a Kalman
 filter diagram and trajectory plot drawn directly in LaTeX using TikZ and PGFPlots.
 
 ## Licensing

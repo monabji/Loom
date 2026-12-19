@@ -2,12 +2,12 @@ const frame = document.querySelector('#frame');
 const play = document.querySelector('#play');
 const label = document.querySelector('#name');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-const palettes = ['Loom', 'Ocean', 'Grove', 'Ember', 'Iris', 'Rose'];
-const slides = ['Light', 'Dark'].flatMap(scheme => palettes.map(theme => ({
-  name: theme + ' · ' + scheme,
+const palettes = ['Loom', 'Ocean', 'Grove', 'Iris', 'Rose'];
+const slides = palettes.map(theme => ({
+  name: theme + ' · Light',
   src: 'assets/' + (theme === 'Loom' ? 'loom' : 'loom-' + theme.toLowerCase())
-    + '-' + scheme.toLowerCase() + '.png',
-})));
+    + '-light.png',
+}));
 let current = 0;
 let request = 0;
 let playing = false;
