@@ -61,7 +61,14 @@ it('migrates existing metadata into the library without opening or rewriting man
   store.close();
   store = new MetadataStore(join(directory, 'data'));
   expect(await new ProjectService(store).library()).toEqual([
-    { id: opened.id, name: 'Legacy', path: paper, lastOpened: 0, available: true },
+    {
+      id: opened.id,
+      name: 'Legacy',
+      path: paper,
+      lastOpened: 0,
+      available: true,
+      excerpt: '\nSynthetic manuscript',
+    },
   ]);
   expect(store.load(paper)).not.toBeNull();
 });
