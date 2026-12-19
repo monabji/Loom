@@ -440,3 +440,30 @@ body:has(#logo) main { min-height: calc(100svh - 72px) }
   #tex-beetle.carrying::after { left: 5px }
   #tex-beetle.awake span { left: auto; right: 12px; border-radius: 9px 9px 0 }
 }
+#tex-beetle:is(.flying,.perched) { pointer-events: none }
+#tex-beetle.flying::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 8px;
+  width: 15px;
+  height: 17px;
+  background: #9edacb;
+  border: 1px solid var(--ink);
+  border-radius: 80% 40% 20% 50%;
+  transform-origin: bottom right;
+  animation: flutter .08s alternate infinite;
+}
+@keyframes flutter { from { transform: rotate(-40deg) } to { transform: rotate(28deg) } }
+#tex-beetle.perched span {
+  position: absolute;
+  top: 4px;
+  left: 45px;
+  white-space: nowrap;
+  padding: 4px 9px;
+  border-radius: 10px 10px 10px 2px;
+  border: 1px solid var(--rule);
+  background: var(--paper);
+  font: 15px ComputerModern, serif;
+}
+#tex-beetle.perched svg { scale: 1 }

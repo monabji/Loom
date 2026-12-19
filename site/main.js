@@ -446,7 +446,45 @@ function adoptBeetle() {
   const bubble = pet.querySelector('span');
   const lines = ['\\wakeup{}', '♡', 'I eat .bib files', '\\tiny{hello}', 'Missing $ inserted', 'π for me?', '\\goodnight'];
   let index = 0;
-  let nap, idle, trip;
+  let nap, idle, trip, landing;
+  let visiting = false;
+  let downloaded = false;
+  let visits = 0;
+  const links = [...document.querySelectorAll('.downloads a')];
+  for (const link of links) link.addEventListener('click', () => {
+    downloaded = true;
+    interrupt();
+  });
+
+  function fly() {
+    if (downloaded || !links.length) return;
+    setTimeout(fly, 180000 + Math.random() * 60000);
+    if (trip || document.hidden || dialog.open || reducedMotion.matches ||
+        !pet.classList.contains('asleep') || document.querySelector('#screensaver').ariaPressed === 'true') return;
+    const target = links[visits % links.length].getBoundingClientRect();
+    if (target.top < 90 || target.bottom > innerHeight) return;
+    const home = pet.getBoundingClientRect();
+    const x = target.left + 26 - (home.left + home.width / 2);
+    const y = target.top - home.bottom + 9;
+    const point = (x, y, tilt) => ({ transform: `translate(${x}px,${y}px) rotate(${tilt}deg)` });
+    visiting = true;
+    pet.className = 'flying';
+    trip = pet.animate([
+      point(0, 0, 0), point(x * .24, y * .68, -14),
+      point(x * .64, y - 56, 10), point(x * .89, y - 18, -6), point(x, y, 0)
+    ], { duration: 2350, easing: 'ease-in-out', fill: 'forwards' });
+    trip.onfinish = () => {
+      pet.className = 'perched';
+      bubble.textContent = ['Download Loom? ♡', 'Take me home?', 'One little download?'][visits++ % 3];
+      landing = setTimeout(() => {
+        bubble.textContent = '';
+        pet.className = 'flying';
+        trip.onfinish = interrupt;
+        trip.reverse();
+      }, 4600);
+    };
+  }
+  setTimeout(fly, 15000);
 
   function sleep() {
     pet.className = 'asleep';
@@ -459,7 +497,10 @@ function adoptBeetle() {
       idle = setTimeout(borrow, 90000);
   }
 
-  function interrupt() {
+  function interrupt(event) {
+    if (visiting && event?.type === 'pointermove') return;
+    visiting = false;
+    clearTimeout(landing);
     if (trip) {
       trip.cancel();
       trip = null;
@@ -470,6 +511,7 @@ function adoptBeetle() {
   }
 
   function borrow() {
+    if (trip) return;
     const home = pet.getBoundingClientRect();
     const target = dot.getBoundingClientRect();
     if (target.top < 0 || target.bottom > innerHeight) return;
