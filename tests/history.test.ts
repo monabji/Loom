@@ -26,6 +26,8 @@ beforeEach(async () => {
   history = new HistoryStore(historyDirectory);
   service = new ProjectService(store, history);
   await service.open(root);
+  // Opening schedules the initial checkpoint in the background. Wait before touching blobs.
+  await expect.poll(() => service.historyList(service.snapshot().id).length).toBe(1);
 });
 afterEach(async () => {
   history.close();
