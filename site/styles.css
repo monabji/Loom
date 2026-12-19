@@ -61,7 +61,7 @@ main {
 img { display: block; width: min(65vw, 320px) }
 h1 { font: 400 clamp(19px, 3vw, 28px) ComputerModern, serif; margin: 24px 0 38px }
 .downloads { flex-wrap: wrap; gap: 14px }
-.downloads > *, #build { border-radius: 6px; padding: 0 20px; height: 49px }
+.downloads > *, #build { border-radius: 6px; padding: 0 20px; height: 49px; white-space: nowrap }
 .downloads a, #build { background: var(--ink); color: var(--reverse); text-decoration: none }
 .downloads a:hover, #build:hover { background: var(--hover) }
 .downloads span { border: 1px solid var(--rule) }
@@ -296,7 +296,7 @@ body:has(#logo) main { min-height: calc(100svh - 72px) }
     font-size: clamp(19px, 5.4vw, 25px);
   }
   body:has(#logo) .downloads { gap: 8px }
-  body:has(#logo) .downloads > * { height: 44px; width: 220px }
+  body:has(#logo) .downloads > * { height: 44px; width: min(260px, 88vw) }
   body:has(#logo) .site-footer {
     flex-wrap: nowrap;
     gap: 4px 12px;
