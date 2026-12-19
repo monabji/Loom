@@ -8,7 +8,7 @@ Use **Loom LaTeX editor** in video titles and profiles so people can distinguish
 
 1. Follow the [latest download](https://github.com/monabji/Loom/releases/latest) on a clean machine. Promote only installers you can verify. Choose **Try a sample paper**, make a change, check the PDF, then open a copy of a real project. Record any friction before inviting people.
 2. Record one 20-second clip at readable zoom. Start on the PDF with a missing citation. At second 3 open Manuscript Studio with Ctrl+Shift+M. Show the reference problem, fix the key in the source and finish on the rebuilt PDF. Use a sample with a known bibliography entry. Caption each action. Leave the result on screen for three seconds. Cut the same recording into a short GIF for the README and a subtitled video for social feeds.
-3. Prepare a tiny folder with that broken example and a one-line fix. Share the example alongside the video. Give a lab TA permission to reuse it in a LaTeX workshop. A useful exercise gives people a reason to pass Loom along even if they already have an editor.
+3. Open a copy of [the demo](citation-demo/main.tex) with [its bibliography](citation-demo/references.bib) in the same folder. Change `knuth1985` to `knuth1984` in the citation and rebuild. Share the example alongside the video. Give a lab TA permission to reuse it in a LaTeX workshop. A useful exercise gives people a reason to pass Loom along even if they already have an editor.
 
 ## A month around classes
 
@@ -45,17 +45,6 @@ Attach a five-second beetle clip and the live website link. Keep this separate f
 ## Automate the repetitive bits
 
 - Spend 30 minutes on Sunday scheduling two posts per week. [Buffer Free](https://buffer.com/pricing) allows three channels and ten queued posts per channel. Keep replies manual. Turn one real support question into a recorded fix, a searchable tutorial and a short post. Get permission before quoting anyone.
-- Save the following as a local script outside the repo. Run weekly with authenticated GitHub CLI access, or use a weekly user timer on your computer. The dated files can be refreshed on the same day. Keep them private. [GitHub traffic](https://docs.github.com/en/rest/metrics/traffic) covers a rolling 14 days, so use daily rows and avoid adding overlapping windows. [Release assets](https://docs.github.com/en/rest/releases/releases) have cumulative download counts. Compare snapshots for each filename.
-
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
-folder="$HOME/loom-metrics/$(date -u +%F)"
-mkdir -p "$folder"
-gh api repos/monabji/Loom/traffic/views \
-  --jq '.views[] | [.timestamp,.count,.uniques] | @tsv' > "$folder/views.tsv"
-gh api --paginate repos/monabji/Loom/releases \
-  --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name as $tag | .assets[] | select(.name | test("AppImage$|exe$")) | [$tag,.name,.download_count] | @tsv' > "$folder/downloads.tsv"
-```
+- Run `bash scripts/launch-metrics.sh` weekly with authenticated GitHub CLI access. Reports go to dated folders under `~/loom-metrics`. The dated files can be refreshed on the same day. Keep them private. [GitHub traffic](https://docs.github.com/en/rest/metrics/traffic) covers a rolling 14 days, so use daily rows and avoid adding overlapping windows. [Release assets](https://docs.github.com/en/rest/releases/releases) have cumulative download counts. Compare snapshots for each filename.
 
 Track post date, channel, hook, replies, confirmed first builds and voluntary seven-day check-ins in a private note. Downloads can include repeat attempts and automated checks. Ask people how they found Loom. Avoid collecting papers or private logs. If people watch but never try it, show installation and the sample in the next clip. If they try it once and leave, fix the most common blocker before spending more time on reach.
