@@ -11,7 +11,7 @@
   -webkit-touch-callout: none;
 }
 [data-theme="dark"] #bib-home { --bib-edge: #9ccbb4 }
-#tex-beetle, #bib-home .snack {
+#tex-beetle {
   pointer-events: auto;
   position: absolute;
   width: 48px;
@@ -24,11 +24,10 @@
 #tex-beetle { cursor: grab }
 #tex-beetle:active { cursor: grabbing }
 #tex-beetle svg { display: block; width: 100%; transform-origin: 50% 95%; pointer-events: none }
-#tex-beetle :is(.wings,.closed,.joy,.cap),
-#tex-beetle:is(.asleep,.happy,.chewing) .eyes,
+#tex-beetle :is(.wings,.closed,.joy),
+#tex-beetle:is(.asleep,.happy) .eyes,
 #tex-beetle .speech:empty { display: none }
-#tex-beetle.asleep .closed, #tex-beetle:is(.happy,.chewing) .joy,
-#bib-home.graduate #tex-beetle:not(.flying,.held) .cap,
+#tex-beetle.asleep .closed, #tex-beetle.happy .joy,
 #tex-beetle:is(.flying,.held) .wings { display: block }
 #tex-beetle:is(.flying,.perched) { pointer-events: none }
 #tex-beetle .down { opacity: 0 }
@@ -74,20 +73,6 @@
   color: #dc6871;
   font: 20px ComputerModern, serif;
 }
-#bib-home .snack {
-  left: 60px;
-  color: var(--syntax-command);
-  font: 25px ComputerModern, serif;
-}
-#bib-home .snack::before {
-  content: "";
-  position: absolute;
-  inset: 6px;
-  border: 1px dashed currentColor;
-  border-radius: 50%;
-  opacity: .5;
-}
-#bib-home .snack:hover::before { opacity: 1; border-style: solid }
 [data-theme="dark"] #tex-beetle:not(.asleep) svg { filter: drop-shadow(0 0 6px #88ffb866) }
 #tex-beetle.back svg { scale: -1 1 }
 @media (max-width: 600px) {
@@ -97,7 +82,6 @@
   #tex-beetle.asleep::after { left: auto; right: 42px }
   #tex-beetle.carrying::after { left: auto; right: 0 }
   #tex-beetle .speech { left: auto; right: 12px; border-radius: 14px 14px 2px }
-  #bib-home .snack { left: -60px }
 }
 #tex-beetle.perched .speech {
   left: 50px;
@@ -116,8 +100,7 @@
 @keyframes bib-blink { 46%, 51%, 100% { opacity: 1 } 47%, 50% { opacity: 0 } }
 @keyframes bib-twitch { 20%, 30% { transform: translateX(-2px) } 25%, 35% { transform: none } }
 @keyframes bib-bounce { 50% { transform: translateY(-4px) } }
-@keyframes bib-chew { 50% { transform: translateY(3px) } }
-@keyframes bib-ring { 50% { transform: scale(1.12); opacity: .85 } }
+@keyframes bib-kick { 50% { transform: translateY(3px) } }
 @keyframes bib-pop { from { transform: translateY(4px); opacity: 0 } }
 @media (prefers-reduced-motion: no-preference) {
   #tex-beetle.asleep .body { animation: bib-breathe 3s steps(2) infinite }
@@ -127,11 +110,9 @@
   #tex-beetle .eyes { animation: bib-blink 3.4s steps(1) infinite }
   #tex-beetle .up { animation: bib-flutter .16s steps(1) infinite }
   #tex-beetle .down { opacity: 1; animation: bib-flutter .16s steps(1) -.08s infinite }
-  #tex-beetle:is(.held,.flying) .feet { animation: bib-chew .26s steps(2) infinite }
+  #tex-beetle:is(.held,.flying) .feet { animation: bib-kick .26s steps(2) infinite }
   #tex-beetle.happy .body { animation: bib-bounce .48s steps(4) 2 }
-  #tex-beetle.chewing .body { animation: bib-chew .16s steps(2) 3 }
   #tex-beetle .speech:not(:empty) { animation: bib-pop .18s ease-out }
-  #bib-home .snack::before { animation: bib-ring 1.6s ease-in-out infinite }
 }
 @keyframes bib-touchdown {
   0% { translate: 0 -2px }

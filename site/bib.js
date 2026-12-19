@@ -13,7 +13,7 @@
   const home = document.createElement('div');
   home.id = 'bib-home';
   home.innerHTML = `
-    <button id="tex-beetle" aria-label="Pet Bib, the TeX beetle" aria-description="Tap to chat, hold to pet, or drag to explore.">
+    <button id="tex-beetle" aria-label="Pet Bib, the TeX beetle" aria-description="Tap for a Loom or LaTeX tip, hold to pet, or drag to explore.">
       <svg viewBox="0 0 24 24" shape-rendering="crispEdges" aria-hidden="true">
         <g class="wings" fill="#253b42">
           <g class="up">
@@ -49,20 +49,13 @@
             <path class="joy" d="M13 15h1v-1h1v1h1v1h-1v-1h-1v1h-1zm6 0h1v-1h1v1h1v1h-1v-1h-1v1h-1z"/>
             <path d="M16 17h1v1h1v-1h1v1h-1v1h-1v-1h-1z"/>
           </g>
-          <g class="cap">
-            <path fill="#191c35" d="M9 6h3V5h3V4h5v1h2v1h2v2h-3v3h-7V9h-2V8H9z"/>
-            <path fill="#6660a2" d="M11 7h3V6h3V5h2v1h2v1h1v1h-4v1h-3V8h-4z"/>
-            <path fill="#f4bd53" d="M17 6h2v1h-2zm-4 1h4v1h-4zm-1 1h1v3h-1zm-1 3h2v2h-2z"/>
-          </g>
         </g>
       </svg>
       <span class="speech" aria-live="polite"></span>
-    </button>
-    <button class="snack" hidden></button>`;
+    </button>`;
   document.body.append(home);
   const bib = home.querySelector('#tex-beetle');
   const speech = home.querySelector('.speech');
-  const snack = home.querySelector('.snack');
   const sprite = home.querySelector('svg');
 
   // Draw without replacement, including across the seam between two decks.
@@ -76,31 +69,43 @@
       return previous;
     };
   }
-  const chat = deck([
-    'I live in the margins.', 'Have you seen my other brace?', 'I ate a footnote once.',
-    'My surname is TeX.', 'My favourite key? Escape.', 'You can pick me up!',
-    'Hold me for a scritch?', 'Psst. I know where the full stop goes.',
-    'My thesis is six pixels long.', 'I taught the cursor to blink.',
-    'I’m peer reviewed. By a moth.', 'I sleep between the lines.',
-    'My bed is a matchbox. It’s TeX sized.', 'I put the bug in debugging.',
-    'My antennae pick up citations.', 'Where do lost brackets go?',
-    'My first word was “ibid.”', 'Try dragging me to the logo.',
-    'I dream in italics.', 'I found a crumb in Appendix B.',
-    'You write. I’ll keep watch.', 'Is it too late to change my major?',
-    'I’m a very small caps enthusiast.', 'Your paper smells like fresh ink.',
-    'I have six feet and no footnotes.', 'I filed my taxes in LaTeX.',
-    'I’m hiding from Reviewer 2.', 'The asterisk knows my secrets.',
-    'I’m the corresponding beetle.', 'A little π, perhaps?',
+  const loomFact = deck([
+    'You can write in Loom without an account.',
+    'Loom keeps your paper in a folder on your computer.',
+    'You can open the same .tex files in another editor.',
+    'Try a sample paper in Loom before opening your own.',
+    'Loom builds your PDF locally when you pause typing.',
+    'Ctrl+Shift+B builds your PDF on demand.',
+    'With SyncTeX, double-click the PDF to jump to its source.',
+    'Loom lets you leave comments right on the PDF.',
+    'You can search arXiv from inside Loom.',
+    'Loom can insert a citation from your .bib file.',
+    'Ctrl+K opens Loom’s command palette.',
+    'Ctrl+Shift+M opens Manuscript Studio.',
+    'Manuscript Studio counts words by section.',
+    'Click a section in Studio’s Overview to jump to it.',
+    'Loom can check your spelling offline.',
+    'Loom can spot two labels with the same name.',
+    'Loom can flag a citation missing from your bibliography.',
+    'Loom lets you preview formatting changes before applying them.',
+    'You can compare saved versions of a paper in Loom.',
+    'Loom can export an arXiv ZIP without submitting your paper.',
+    'You can review and commit Git changes inside Loom.',
+    'Loom works with or without an AI assistant.',
+    'Loom’s Linux AppImage includes a basic TeX toolchain.',
+    'Click the Loom logo here to see its LaTeX source.',
   ]);
-  const purr = deck(['Right between the antennae…', 'Brrrrrr ♡', 'Five stars. All yours.', 'I like you too.', 'Again, please!', 'I shall cite you forever.']);
+  const latexFact = deck([
+    'In LaTeX, a blank line starts a new paragraph.',
+    'In LaTeX, ~ keeps two words on the same line.',
+    'LaTeX turns three hyphens into an em dash in ordinary text.',
+    'In LaTeX, \\% prints a percent sign.',
+    'In LaTeX, \\section* makes an unnumbered heading.',
+    'In LaTeX math, x^{12} puts both digits in the exponent.',
+  ]);
+  const purr = deck(['Right between the antennae…', 'Brrrrrr ♡', 'Five stars. All yours.', 'I like you too.', 'Again, please!', 'That tickles!']);
   const invite = deck(['Download Loom? ♡', 'Take me home?', 'Room on your desk?', 'Write a page with me?', 'May I come too?', 'One paper together?']);
-  const snacks = {
-    'π': 'A slice of π!', '∞': 'Still chewing…', '∑': 'That adds up.', '√': 'Root vegetables!',
-    'δ': 'Just a little change.', 'λ': 'Tastes like light.', '∫': 'Perfectly integrated.', 'ε': 'A tiny bite.',
-  };
-  const nextSnack = deck(Object.keys(snacks));
-  let treat = 'π';
-  let meals = 0, visits = 0, taps = 0, downloaded = false;
+  let visits = 0, taps = 0, downloaded = false;
   let timer, idle, hold, trip, drag, suppressClick = false;
   const busy = () => document.hidden || modal.open || star.ariaPressed === 'true';
   const homeRect = () => home.getBoundingClientRect();
@@ -109,7 +114,6 @@
     clearTimeout(timer);
     bib.className = state;
     speech.textContent = words;
-    snack.hidden = true;
   }
 
   function reset() {
@@ -124,18 +128,12 @@
     postpone();
   }
 
-  function respond(words, state = 'happy', food = false) {
+  function respond(words, state = 'happy', duration = 4200) {
     pose(state, words);
-    if (food) {
-      snack.textContent = treat;
-      snack.setAttribute('aria-label', 'Feed Bib ' + snack.textContent);
-      snack.hidden = false;
-    }
     timer = setTimeout(() => {
-      if (snack.matches(':focus-visible')) return;
       pose('watching');
       timer = setTimeout(reset, 3200);
-    }, food ? 8500 : 4200);
+    }, duration);
   }
 
   function burst(symbol) {
@@ -219,27 +217,12 @@
     if (!busy() && !motion.matches) idle = setTimeout(borrow, 90000);
   }
 
-  snack.onclick = () => {
-    const keyboard = snack.matches(':focus-visible');
-    const bite = snack.textContent;
-    pose('chewing');
-    if (keyboard) bib.focus({ preventScroll: true });
-    do { treat = nextSnack(); } while (treat === bite);
-    meals++;
-    const graduate = meals === 3;
-    if (graduate) home.classList.add('graduate');
-    burst(graduate ? '✦' : bite);
-    timer = setTimeout(() => respond(graduate ? 'Dr Bib, PhD in Snacks.' : snacks[bite]), 480);
-  };
-  snack.onblur = () => {
-    if (!snack.hidden && !drag) reset();
-  };
   bib.onclick = event => {
     if (event.detail && suppressClick) return;
     reset();
     taps++;
-    const words = taps === 1 ? 'I’m Bib! Can I have that π?' : chat();
-    respond(words, taps % 2 ? 'awake' : 'happy', true);
+    const fact = taps % 5 === 0 ? latexFact() : loomFact();
+    respond(fact, taps % 2 ? 'awake' : 'happy', 8000);
     if (!motion.matches) sprite.animate([
       { transform: 'scale(1.12,.85)' }, { transform: 'translateY(-10px)' },
       { transform: 'scale(1.08,.92)' }, { transform: 'none' }
@@ -278,8 +261,8 @@
     drag = null;
     if (!release.moving) return;
     const target = document.elementsFromPoint(event.clientX, event.clientY).find(el => !home.contains(el));
-    const words = target?.closest('#logo') ? 'I fit between the o’s!' :
-      target?.closest('#screensaver') ? 'That’s my lucky star!' :
+    const words = target?.closest('#logo') ? 'Click the logo to see its LaTeX source.' :
+      target?.closest('#screensaver') ? 'Click the star to start the math screensaver.' :
       target?.closest('.downloads') ? 'Pack my little suitcase?' :
       target?.closest('h1') ? 'Careful with the full stop.' :
       target?.closest('#theme') ? 'I glow in the dark.' : 'Wheee!';
