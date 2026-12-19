@@ -109,6 +109,26 @@
   let timer, idle, hold, trip, drag, suppressClick = false;
   const busy = () => document.hidden || modal.open || star.ariaPressed === 'true';
   const homeRect = () => home.getBoundingClientRect();
+  let perch;
+
+  // A chosen perch becomes Bib’s home until the next drag. Keep the
+  // horizontal drop point relative to the control when the layout changes.
+  function placeHome() {
+    home.classList.toggle('anchored', !!perch);
+    if (!perch) {
+      home.removeAttribute('data-below');
+      return;
+    }
+    const box = perch.target.getBoundingClientRect();
+    const center = box.left + box.width * perch.fraction;
+    const left = Math.max(0, Math.min(innerWidth - 48, center - 24));
+    const below = box.top < 48 || (mobile.matches && perch.target.matches('.downloads span'));
+    const top = below ? box.bottom : box.top - 48;
+    home.style.setProperty('--perch-x', left + 'px');
+    home.style.setProperty('--perch-y', top + 'px');
+    home.style.setProperty('--center-x', left + 24 + 'px');
+    home.toggleAttribute('data-below', top < 125);
+  }
 
   function pose(state, words = '') {
     clearTimeout(timer);
@@ -184,7 +204,7 @@
 
   function visit() {
     if (downloaded || !links.length) return;
-    if (busy() || motion.matches || !bib.matches('.asleep') || bib.matches(':focus-visible')) {
+    if (perch || busy() || motion.matches || !bib.matches('.asleep') || bib.matches(':focus-visible')) {
       setTimeout(visit, 12000);
       return;
     }
@@ -201,7 +221,7 @@
   }
 
   function borrow() {
-    if (busy() || motion.matches || !bib.matches('.asleep') || bib.matches(':focus-visible')) return;
+    if (perch || busy() || motion.matches || !bib.matches('.asleep') || bib.matches(':focus-visible')) return;
     const r = homeRect(), target = dot.getBoundingClientRect();
     if (target.top < 0 || target.bottom > innerHeight) return;
     pose('flying thief');
@@ -214,7 +234,7 @@
 
   function postpone() {
     clearTimeout(idle);
-    if (!busy() && !motion.matches) idle = setTimeout(borrow, 90000);
+    if (!perch && !busy() && !motion.matches) idle = setTimeout(borrow, 90000);
   }
 
   bib.onclick = event => {
@@ -261,14 +281,29 @@
     drag = null;
     if (!release.moving) return;
     const target = document.elementsFromPoint(event.clientX, event.clientY).find(el => !home.contains(el));
-    const words = target?.closest('#logo') ? 'Click the logo to see its LaTeX source.' :
-      target?.closest('#screensaver') ? 'Click the star to start the math screensaver.' :
-      target?.closest('.downloads') ? 'Pack my little suitcase?' :
-      target?.closest('h1') ? 'Careful with the full stop.' :
-      target?.closest('#theme') ? 'I glow in the dark.' : 'Wheee!';
+    const control = target?.closest('button, a, .downloads span');
+    const start = bib.getBoundingClientRect();
+    perch = control ? {
+      target: control,
+      fraction: (event.clientX - control.getBoundingClientRect().left) / control.getBoundingClientRect().width,
+    } : null;
     bib.style.transform = '';
+    placeHome();
+    const end = homeRect();
+    const x = start.left - end.left, y = start.top - end.top;
+    if (perch) {
+      pose('watching');
+      clearTimeout(idle);
+      if (!motion.matches) {
+        home.animate([{ transform: 'translate(' + x + 'px,' + y + 'px)' }, { transform: 'none' }],
+          { duration: 280, easing: 'cubic-bezier(.2,.8,.3,1)' });
+      }
+      timer = setTimeout(reset, 2400);
+      return;
+    }
+    const words = target?.closest('h1') ? 'Careful with the full stop.' : 'Wheee!';
     if (motion.matches) return respond(words);
-    destination = { x: release.dx, y: release.dy, duration: 1050 };
+    destination = { x, y, duration: 1050 };
     returnHome(words);
   };
   // Peek out when a mouse approaches, without moving the hit target.
@@ -301,7 +336,13 @@
       else postpone();
     }, { passive: true });
   }
-  for (const name of ['resize', 'scroll']) window.addEventListener(name, reset, { passive: true });
+  for (const name of ['resize', 'scroll']) {
+    window.addEventListener(name, () => {
+      reset();
+      placeHome();
+    }, { passive: true });
+  }
+  document.fonts.ready.then(placeHome);
   document.addEventListener('visibilitychange', reset);
   motion.addEventListener('change', reset);
   new MutationObserver(reset).observe(modal, { attributes: true, attributeFilter: ['open'] });

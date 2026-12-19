@@ -131,3 +131,20 @@
   }
   #tex-beetle.perched .body { animation: bib-touchdown .32s ease-out }
 }
+
+/* Manual perches stay interactive, unlike the automatic download flyby. */
+#bib-home.anchored {
+  inset: var(--perch-y) auto auto var(--perch-x);
+  z-index: 5;
+}
+#bib-home.anchored .speech {
+  --width: min(230px, 80vw);
+  left: clamp(calc(32px - var(--center-x)), calc(24px - var(--width) / 2), calc(100vw + 16px - var(--center-x) - var(--width)));
+  right: auto;
+  width: var(--width);
+  border-radius: 12px;
+}
+#bib-home[data-below] .speech {
+  bottom: auto;
+  top: 100%;
+}
