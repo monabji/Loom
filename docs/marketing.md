@@ -12,13 +12,13 @@ Use **Loom LaTeX editor** in video titles and profiles so people can distinguish
 
 ## A month around classes
 
-| When | Work | What to learn |
-| --- | --- | --- |
-| Days 1–3 | Ask five classmates individually for ten minutes. Watch them try the sample, then a project copy. Stay quiet until they get stuck. | Where does the first build fail? |
-| Days 4–7 | Fix the most common obstacle. Ask one lab or Linux club for a five-minute demo slot. Share the clip with the group if invited. | Can someone else explain Loom in one sentence? |
-| Week 2 | Share the citation clip on Bluesky and LinkedIn on separate days. Check the current rules in r/LaTeX before sharing a technical walkthrough. If unclear, ask moderators first. | Which channel brings people who actually try a paper? |
-| Week 3 | If this is the first public HN demo, submit the [runnable repo](https://github.com/monabji/Loom) to Show HN on a day you can answer questions. Write your own account of building it. | What stops an experienced TeX user from switching? |
-| Week 4 | Publish a short tutorial on a recurring problem, such as preparing an arXiv ZIP locally. Send the fix to people who asked for it. Ask returning users whether a labmate would find the exercise useful. | Which workflow warrants another demo? |
+| When     | Work                                                                                                                                                                                                    | What to learn                                         |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Days 1–3 | Ask five classmates individually for ten minutes. Watch them try the sample, then a project copy. Stay quiet until they get stuck.                                                                      | Where does the first build fail?                      |
+| Days 4–7 | Fix the most common obstacle. Ask one lab or Linux club for a five-minute demo slot. Share the clip with the group if invited.                                                                          | Can someone else explain Loom in one sentence?        |
+| Week 2   | Share the citation clip on Bluesky and LinkedIn on separate days. Check the current rules in r/LaTeX before sharing a technical walkthrough. If unclear, ask moderators first.                          | Which channel brings people who actually try a paper? |
+| Week 3   | If this is the first public HN demo, submit the [runnable repo](https://github.com/monabji/Loom) to Show HN on a day you can answer questions. Write your own account of building it.                   | What stops an experienced TeX user from switching?    |
+| Week 4   | Publish a short tutorial on a recurring problem, such as preparing an arXiv ZIP locally. Send the fix to people who asked for it. Ask returning users whether a labmate would find the exercise useful. | Which workflow warrants another demo?                 |
 
 [Show HN](https://news.ycombinator.com/showhn.html) wants a project people can try and discourages routine version announcements and soliciting votes. [HN’s guidelines](https://news.ycombinator.com/newsguidelines.html) cover AI-generated text. Write submissions and replies yourself. [Reddit’s guidance](https://support.reddithelp.com/hc/en-us/articles/28012014962580-How-do-I-keep-spam-out-of-my-community) leaves promotion rules to individual communities. Avoid automated comments, mass DMs and recycled posts.
 
