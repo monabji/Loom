@@ -417,3 +417,89 @@ async function startScreensaver() {
   resume();
 }
 startScreensaver();
+
+// A small typesetter who sometimes borrows the full stop.
+function adoptBeetle() {
+  const heading = document.querySelector('h1');
+  if (!heading?.textContent.endsWith('.')) return;
+  const dot = document.createElement('span');
+  dot.textContent = '.';
+  heading.replaceChildren(heading.textContent.slice(0, -1), dot);
+
+  const pet = document.createElement('button');
+  pet.id = 'tex-beetle';
+  pet.title = 'Pet Bib, the TeX beetle';
+  pet.setAttribute('aria-label', pet.title);
+  pet.innerHTML = `
+    <svg viewBox="0 0 18 14" shape-rendering="crispEdges" aria-hidden="true">
+      <path fill="currentColor" d="M2 12h2v2H2zm5 0h2v2H7zm6 0h2v2h-2zM10 1h2v2h-2zm2 2h1v2h-1zm4-3h2v2h-2zm-1 2h1v3h-1z"/>
+      <path fill="currentColor" d="M0 8h1V6h2V4h2V3h5v1h6v2h2v6h-2v1H1v-2H0z"/>
+      <path fill="#51967b" d="M1 8h1V6h2V5h1V4h5v2H9v2H8v4H2v-1H1z"/>
+      <path fill="#bce3bb" d="M4 5h3v1H4zM2 7h2v1H2z"/>
+      <path fill="#204e43" d="M5 7h2v2H5zM2 9h2v2H2zm4 2h2v1H6z"/>
+      <path fill="#252a29" d="M9 8h1V6h2V5h3v1h1v1h1v5H9z"/>
+      <path fill="#efad87" d="M10 10h2v1h-2zm6 0h1v1h-1z"/>
+      <path class="eyes" fill="white" d="M11 7h2v2h-2zm4 0h2v2h-2z"/>
+    </svg>
+    <span aria-live="polite"></span>`;
+  document.body.append(pet);
+  const bubble = pet.querySelector('span');
+  const lines = ['\\wakeup{}', '♡', 'I eat .bib files', '\\tiny{hello}', 'Missing $ inserted', 'π for me?', '\\goodnight'];
+  let index = 0;
+  let nap, idle, trip;
+
+  function sleep() {
+    pet.className = 'asleep';
+    bubble.textContent = '';
+  }
+
+  function postpone() {
+    clearTimeout(idle);
+    if (!document.hidden && !dialog.open && !reducedMotion.matches)
+      idle = setTimeout(borrow, 90000);
+  }
+
+  function interrupt() {
+    if (trip) {
+      trip.cancel();
+      trip = null;
+      dot.style.opacity = '';
+      sleep();
+    }
+    postpone();
+  }
+
+  function borrow() {
+    const home = pet.getBoundingClientRect();
+    const target = dot.getBoundingClientRect();
+    if (target.top < 0 || target.bottom > innerHeight) return;
+    const mouth = matchMedia('(max-width: 600px)').matches ? 8 : 38;
+    const reach = `translate(${target.left - home.left - mouth}px, ${target.bottom - home.bottom + 9}px)`;
+    pet.className = 'walking';
+    trip = pet.animate([{ transform: 'none' }, { transform: reach }], {
+      duration: 2400, easing: 'ease-in-out', fill: 'forwards'
+    });
+    trip.onfinish = () => {
+      dot.style.opacity = '0';
+      pet.classList.add('carrying');
+      trip.onfinish = interrupt;
+      trip.reverse();
+    };
+  }
+
+  pet.onclick = () => {
+    interrupt();
+    pet.className = 'awake';
+    bubble.textContent = lines[index++ % lines.length];
+    clearTimeout(nap);
+    nap = setTimeout(sleep, 3200);
+  };
+  sleep();
+  for (const event of ['pointermove', 'pointerdown', 'keydown', 'scroll', 'resize'])
+    window.addEventListener(event, interrupt, { passive: true });
+  document.addEventListener('visibilitychange', interrupt);
+  reducedMotion.addEventListener('change', interrupt);
+  new MutationObserver(interrupt).observe(dialog, { attributes: true, attributeFilter: ['open'] });
+  postpone();
+}
+adoptBeetle();
