@@ -165,6 +165,7 @@ test('review, selective stage, commit, branch, and export a portable source ZIP 
   await commitButton.click();
   await expect.poll(() => gitRun('log', '-1', '--format=%s')).toBe('reviewed notes');
 
+  await dialog.getByRole('button', { name: 'Sync & branches', exact: true }).click();
   await dialog.getByLabel('New branch', { exact: true }).fill('codex/e2e-review');
   await dialog.getByRole('button', { name: 'Create and switch', exact: true }).click();
   await expect(dialog.locator('.git-toolbar')).toContainText('codex/e2e-review');
@@ -174,6 +175,7 @@ test('review, selective stage, commit, branch, and export a portable source ZIP 
     dialog.getByRole('button', { name: 'Push committed revisions', exact: true }),
   ).toBeEnabled();
 
+  await dialog.getByRole('button', { name: 'Publication', exact: true }).click();
   await dialog.getByRole('button', { name: 'Run preflight', exact: true }).click();
   await expect(dialog.getByText('Included files', { exact: true })).toBeVisible();
   await expect(dialog.locator('.git-preflight-warnings')).toContainText('Unresolved labels');
@@ -251,6 +253,7 @@ test('reports incomplete preflight when PDF status is unavailable', async () => 
   });
   await page.getByRole('button', { name: /^Git ·/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Git · repository review', exact: true });
+  await dialog.getByRole('button', { name: 'Publication', exact: true }).click();
   await dialog.getByRole('button', { name: 'Run preflight', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('Could not check PDF/build status');
   await expect(dialog.getByRole('alert')).toContainText('Preflight is incomplete');
@@ -270,6 +273,7 @@ test('two local authors exchange commits, surface a conflict, and publish its ex
 
   await page.getByRole('button', { name: /^Git ·/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Git · repository review', exact: true });
+  await dialog.getByRole('button', { name: 'Sync & branches', exact: true }).click();
   await dialog.getByRole('button', { name: 'Fetch', exact: true }).click();
   await dialog.getByRole('button', { name: 'Pull', exact: true }).click();
   await expect(page.locator('.cm-content')).toContainText('Exchange one');
@@ -290,6 +294,7 @@ test('two local authors exchange commits, surface a conflict, and publish its ex
 
   await dialog.getByRole('button', { name: 'Fetch', exact: true }).click();
   await dialog.getByRole('button', { name: 'Pull', exact: true }).click();
+  await dialog.getByRole('button', { name: /^Changes · [0-9]+$/ }).click();
   await expect(dialog).toContainText('A merge is in progress');
   const conflict = dialog.locator('.git-file').filter({ hasText: 'main.tex' });
   await expect(conflict).toContainText('Staged · U');
@@ -318,6 +323,7 @@ test('two local authors exchange commits, surface a conflict, and publish its ex
   await dialog.getByLabel('Commit message', { exact: true }).fill('resolve author conflict');
   await dialog.getByRole('button', { name: 'Commit reviewed changes', exact: true }).click();
   await expect.poll(() => gitRun('log', '-1', '--format=%s')).toBe('resolve author conflict');
+  await dialog.getByRole('button', { name: 'Sync & branches', exact: true }).click();
   await dialog.getByRole('button', { name: 'Push committed revisions', exact: true }).click();
   await gitAt(partner, 'pull', '--ff-only');
   await expect
@@ -336,8 +342,10 @@ test('finishes an ours-only merge through explicit review at a small window', as
   await setContentSize(720, 540);
   await page.getByRole('button', { name: /^Git ·/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Git · repository review', exact: true });
+  await dialog.getByRole('button', { name: 'Sync & branches', exact: true }).click();
   await dialog.getByRole('button', { name: 'Fetch', exact: true }).click();
   await dialog.getByRole('button', { name: 'Pull', exact: true }).click();
+  await dialog.getByRole('button', { name: /^Changes · [0-9]+$/ }).click();
   const conflict = dialog.locator('.git-file').filter({ hasText: 'main.tex' });
   await expect(conflict).toContainText('Staged · U');
   await conflict.getByRole('button', { name: /Resolve using ours/ }).click();
@@ -382,6 +390,7 @@ test('finishes an ours-only merge through explicit review at a small window', as
   await page.keyboard.press('Enter');
   await expect.poll(() => gitRun('log', '-1', '--format=%s')).toBe('finish ours merge');
   expect((await gitRun('rev-list', '--parents', '-n', '1', 'HEAD')).split(' ')).toHaveLength(3);
+  await dialog.getByRole('button', { name: 'Sync & branches', exact: true }).click();
   await dialog.getByRole('button', { name: 'Push committed revisions', exact: true }).click();
   const mergedHead = await gitRun('rev-parse', 'HEAD');
   await expect.poll(() => gitAt(join(dir, 'remote.git'), 'rev-parse', 'HEAD')).toBe(mergedHead);
@@ -397,6 +406,7 @@ test('clone through the native destination picker and open the completed project
   }, destinationParent);
   await page.getByRole('button', { name: /^Git ·/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Git · repository review', exact: true });
+  await dialog.getByRole('button', { name: 'Clone', exact: true }).click();
   await dialog
     .getByLabel('Clone an existing repository', { exact: true })
     .fill(pathToFileURL(join(dir, 'remote.git')).href);

@@ -616,6 +616,8 @@ test('file action menus support keyboard, inline errors, search and reduced moti
   const trigger = page.getByRole('button', { name: 'Actions for main.tex', exact: true });
   await trigger.focus();
   await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('menuitem', { name: 'Attach to chat', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
   await expect(page.getByRole('menuitem', { name: 'Rename / move', exact: true })).toBeFocused();
   await writeFile(join(folder, 'added-during-menu.tex'), 'external addition');
   await expect(
@@ -623,7 +625,9 @@ test('file action menus support keyboard, inline errors, search and reduced moti
   ).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'Rename / move', exact: true })).toBeFocused();
   await page.keyboard.press('End');
-  await expect(page.getByRole('menuitem', { name: 'Delete', exact: true })).toBeFocused();
+  await expect(
+    page.getByRole('menuitem', { name: 'Use main.tex as root', exact: true }),
+  ).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(trigger).toBeFocused();
   await trigger.click();
@@ -1201,19 +1205,18 @@ test('beta workspace actions stay compact, discoverable and keyboard accessible'
   await source.fill('Preserved while opening workspace actions.');
   for (const width of [1440, 720]) {
     await dimensions(width, width === 720 ? 540 : 900);
-    const overflow = page.getByRole('button', { name: 'More workspace actions' });
-    await overflow.focus();
-    await overflow.press('ArrowDown');
-    const scientificTools = page.getByRole('menuitem', { name: 'Scientific tools' });
+    const scientificTools = toolbar.getByRole('button', { name: 'Scientific tools', exact: true });
+    await toolbar.getByRole('button', { name: 'Open Git repository' }).focus();
+    await page.keyboard.press('Tab');
     await expect(scientificTools).toBeFocused();
     await dimensions(width - 10, width === 720 ? 540 : 900);
     await expect(scientificTools).toBeFocused();
     await scientificTools.press('Enter');
-    const dialog = page.getByRole('dialog', { name: 'Workspace tools' });
+    const dialog = page.getByRole('dialog', { name: 'Scientific tools' });
     await expect(dialog).toBeVisible();
     await page.screenshot({ path: `artifacts/beta-tools-${width}.png`, animations: 'disabled' });
     await dialog.press('Escape');
-    await expect(overflow).toBeFocused();
+    await expect(scientificTools).toBeFocused();
     await expect(source).toContainText('Preserved while opening workspace actions.');
     expect(await toolbar.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.screenshot({
