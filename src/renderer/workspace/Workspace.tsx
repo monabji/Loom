@@ -2784,6 +2784,15 @@ export function Workspace() {
               fallback={
                 <p class="muted">
                   Open a project to set its font size, line wrapping and PDF build options.
+                  <button
+                    class="text-button"
+                    onClick={() => {
+                      setDialog(null);
+                      showExample();
+                    }}
+                  >
+                    Load read-only example
+                  </button>
                 </p>
               }
             >

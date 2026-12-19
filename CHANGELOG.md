@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.1.1] - 2026-12-19
+
+- Restored access to the read-only example from Workspace settings and updated Electron tests for the current workspace.
+
 ## [1.1.0] - 2026-12-19
 
 - Redesigned Manuscript Studio and updated Git and history navigation.

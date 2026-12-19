@@ -85,9 +85,7 @@ test('startup library creates and reopens projects with isolated text, preferenc
   const appearance = page.getByRole('dialog', { name: 'Appearance', exact: true });
   await appearance.getByRole('button', { name: /Iris/ }).click();
   await appearance.press('Escape');
-  await page.getByRole('button', { name: 'Project file options', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Project settings', exact: true }).click();
-  await page.locator('.editor-preferences summary').click();
+  await page.getByRole('button', { name: 'Workspace settings', exact: true }).click();
   await page.getByRole('slider', { name: 'Editor font size' }).fill('19');
   await page.keyboard.press('Escape');
   await library();
