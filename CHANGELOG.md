@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.1.0] - 2026-12-19
+
+- Redesigned Manuscript Studio and updated Git and history navigation.
+- Added project previews, appearance controls and a choice of coding agents.
+- Added a tiny interactive TeX beetle to the website.
+
 ## [1.0.1] - 2026-12-18
 
 ### Added
