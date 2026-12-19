@@ -581,6 +581,11 @@ if (!locked) {
       if (guide === 'opencode') await shell.openExternal('https://opencode.ai/docs/');
       else if (guide === 'codex')
         await shell.openExternal('https://developers.openai.com/codex/cli/');
+      else if (guide === 'claude')
+        await shell.openExternal('https://code.claude.com/docs/en/setup');
+      else if (guide === 'grok') await shell.openExternal('https://grok.com/build');
+      else if (guide === 'gemini') await shell.openExternal('https://geminicli.com/docs/');
+      else if (guide === 'pi') await shell.openExternal('https://pi.dev/');
       else if (guide === 'tex') await shell.openExternal('https://www.latex-project.org/get/');
       else if (guide === 'texlab')
         await shell.openExternal('https://github.com/latex-lsp/texlab#installation');

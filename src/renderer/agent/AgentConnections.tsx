@@ -7,7 +7,8 @@ import { type AgentWorkspace } from './workspace';
 import './connections.css';
 
 type ConnectionsTab = 'overview' | 'models' | 'runtime';
-const harnesses: HarnessKind[] = ['opencode', 'codex'];
+import { harnessSchema, isCli } from '../../contracts/agent';
+const harnesses = harnessSchema.options;
 
 export function AgentConnections(props: {
   agent: AgentWorkspace;
@@ -333,14 +334,24 @@ export function AgentConnections(props: {
                 <Show when={!connected() || provider()?.auth === 'required'}>
                   <p class="agent-setup-hint">
                     {provider()?.installed ? 'Need to sign in? Use' : `After installing, use`}{' '}
-                    <code>{selected() === 'codex' ? 'codex login' : 'opencode auth login'}</code> in
-                    the agent's own terminal. Loom does not store provider credentials.
+                    <code>
+                      {selected() === 'opencode'
+                        ? 'opencode auth login'
+                        : selected() === 'codex'
+                          ? 'codex login'
+                          : selected()}
+                    </code>{' '}
+                    in the agent's own terminal. Loom does not store provider credentials.
                   </p>
                 </Show>
 
                 <details class="agent-data-disclosure">
                   <summary>Data and file access</summary>
                   <p>
+                    <Show when={isCli(selected())}>
+                      Runs the CLI’s default model without interactive approvals or Loom MCP. Recent
+                      chat messages accompany each request.{' '}
+                    </Show>
                     Your request, selected attachments, and files the harness reads are sent to its
                     configured model. The harness acts with its own permissions, which may include
                     files outside this paper. It can edit project files directly; Loom shows those
@@ -492,14 +503,13 @@ export function AgentConnections(props: {
                 <label class="agent-runtime-field">
                   <span>Binary path</span>
                   <small>
-                    Leave blank to search PATH and standard install folders for{' '}
-                    {selected() === 'codex' ? 'codex' : 'opencode'}.
+                    Leave blank to search PATH and standard install folders for {selected()}.
                   </small>
                   <input
                     type="text"
                     aria-label="Binary path"
                     value={a.runtimePath(selected())}
-                    placeholder={selected() === 'codex' ? 'codex' : 'opencode'}
+                    placeholder={selected()}
                     spellcheck={false}
                     autocomplete="off"
                     disabled={connected()}

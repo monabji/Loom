@@ -133,7 +133,7 @@ export interface LoomDesktop {
   research(command: ResearchCommand): Promise<ResearchResult>;
   openSource(url: string): Promise<void>;
   agent(command: AgentCommand): Promise<AgentResult>;
-  openSetup(guide: 'tex' | 'texlab' | 'opencode' | 'codex'): Promise<void>;
+  openSetup(guide: 'tex' | 'texlab' | import('./agent').HarnessKind): Promise<void>;
   latex(command: LatexCommand): Promise<LatexResult>;
   git(command: GitCommand): Promise<GitResult>;
   cloneGit(request: { url: string }): Promise<ProjectResult>;

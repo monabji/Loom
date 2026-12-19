@@ -1,8 +1,18 @@
 import { z } from 'zod';
 import { relativePath } from './project';
 import { diagnosticSchema } from './latex';
-export const harnessSchema = z.enum(['opencode', 'codex']);
+export const harnessSchema = z.enum(['opencode', 'codex', 'claude', 'grok', 'gemini', 'pi']);
 export type HarnessKind = z.infer<typeof harnessSchema>;
+export const harnessNames = {
+  opencode: 'OpenCode',
+  codex: 'Codex',
+  claude: 'Claude Code',
+  grok: 'Grok Build',
+  gemini: 'Gemini CLI',
+  pi: 'Pi',
+} satisfies Record<HarnessKind, string>;
+export const isCli = (kind: HarnessKind): kind is Exclude<HarnessKind, 'opencode' | 'codex'> =>
+  kind !== 'codex' && kind !== 'opencode';
 const id = z.string().min(1).max(160);
 export const agentSettingsSchema = z
   .object({
@@ -125,7 +135,7 @@ export const agentStateSchema = z
           })
           .strict(),
       )
-      .max(2),
+      .max(harnessSchema.options.length),
     connection: z.enum(['disconnected', 'connected', 'interrupted']),
     installed: z.boolean(),
     version: z.string().max(100),
@@ -139,7 +149,7 @@ export const agentStateSchema = z
             harness: harnessSchema,
             title: z.string().max(300),
             settings: agentSettingsSchema.optional(),
-            harnesses: z.array(harnessSchema).max(2).optional(),
+            harnesses: z.array(harnessSchema).max(harnessSchema.options.length).optional(),
           })
           .strict(),
       )

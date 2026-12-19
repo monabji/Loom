@@ -99,7 +99,16 @@ const desktop: LoomDesktop = {
     }
   },
   openSetup: async (guide) => {
-    if (guide === 'tex' || guide === 'texlab' || guide === 'opencode' || guide === 'codex')
+    if (
+      guide === 'tex' ||
+      guide === 'texlab' ||
+      guide === 'opencode' ||
+      guide === 'codex' ||
+      guide === 'claude' ||
+      guide === 'grok' ||
+      guide === 'pi' ||
+      guide === 'gemini'
+    )
       await ipcRenderer.invoke(channels.setup, guide);
   },
   latex: async (command) => {

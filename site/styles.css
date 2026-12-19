@@ -1,3 +1,30 @@
+html {
+  color-scheme: light;
+  --paper: #fcfbf7;
+  --ink: #191917;
+  --reverse: white;
+  --hover: #393932;
+  --rule: #dad8cf;
+  --muted: #696860;
+  --syntax-command: #17634e;
+  --syntax-brace: #756200;
+  --syntax-option: #77457d;
+  --syntax-comment: #626773;
+}
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: black;
+  --ink: white;
+  --reverse: black;
+  --hover: #dedede;
+  --rule: #404040;
+  --muted: #aaa;
+  --syntax-command: #a0d9c4;
+  --syntax-brace: #e4d54c;
+  --syntax-option: #d4a3ce;
+  --syntax-comment: #898989;
+}
+[data-theme="dark"] main img, [data-theme="dark"] #pointer { filter: invert(1) }
 @font-face {
   font-family: ComputerModern;
   src: url(fonts/KaTeX_Main-Regular.woff2);
@@ -6,8 +33,8 @@
 * { box-sizing: border-box }
 body {
   margin: 0;
-  background: #fcfbf7;
-  color: #191917;
+  background: var(--paper);
+  color: var(--ink);
   font: 18px ComputerModern, serif;
 }
 button, a { color: inherit; font: inherit; cursor: pointer }
@@ -18,8 +45,9 @@ nav, .downloads, .downloads > *, nav button, header {
   justify-content: center;
   gap: 10px;
 }
-nav { position: absolute; top: 3vh; width: 100%; gap: clamp(20px,4vw,56px) }
+nav { position: absolute; z-index: 3; top: 3vh; width: 100%; gap: clamp(16px,4vw,56px) }
 nav button:hover { text-decoration: underline; text-underline-offset: 5px }
+nav .nav-link { display: flex; align-items: center; text-decoration: none; position: relative }
 svg { width: 1em }
 nav svg { width: .75em }
 main {
@@ -30,25 +58,323 @@ main {
   padding: 100px 16px;
   text-align: center;
 }
-img { width: min(65vw, 320px) }
+img { display: block; width: min(65vw, 320px) }
 h1 { font: 400 clamp(19px, 3vw, 28px) ComputerModern, serif; margin: 24px 0 38px }
 .downloads { flex-wrap: wrap; gap: 14px }
 .downloads > *, #build { border-radius: 6px; padding: 0 20px; height: 49px }
-.downloads a, #build { background: #191917; color: white; text-decoration: none }
-.downloads a:hover, #build:hover { background: #393932 }
-.downloads span { border: 1px solid #d7d5cd }
-small { color: #696860; font-style: italic }
-dialog { width: min(92vw,600px); padding: 0; border: 1px solid #dad8cf; background: #fcfbf7; color: inherit; border-radius: 8px }
+.downloads a, #build { background: var(--ink); color: var(--reverse); text-decoration: none }
+.downloads a:hover, #build:hover { background: var(--hover) }
+.downloads span { border: 1px solid var(--rule) }
+small { color: var(--muted); font-style: italic }
+dialog { width: min(92vw,600px); padding: 0; border: 1px solid var(--rule); background: var(--paper); color: inherit; border-radius: 8px }
 dialog::backdrop { background: #16161166; backdrop-filter: blur(6px) }
-header { justify-content: space-between; padding: 0 22px; border-bottom: 1px solid #dedcd4 }
+header { justify-content: space-between; padding: 0 22px; border-bottom: 1px solid var(--rule) }
 #close { font-size: 24px; padding-inline: 8px }
 article, #editor { padding: clamp(20px,5vw,44px); line-height: 1.5 }
 h2 { margin: 0; font-weight: normal }
-pre { white-space: pre-wrap; min-height: 12em; font-size: 14px; margin-top: 0 }
-pre::after { content: '▏' }
+pre { white-space: pre-wrap; font-size: 14px; margin-top: 0; min-height: 12em; overflow-wrap: anywhere }
 #build { position: relative }
-#build.pressed { transform: scale(.94); background: #48483e }
-#build.pressed::after { content: ''; position: absolute; left: 80%; top: 60%; width: 16px; height: 22px; background: white; clip-path: polygon(0 0,100% 65%,55% 65%,25% 100%) }
 dialog:has(video:not([hidden])) { width: min(94vw,1100px) }
 video:not([hidden]) { display: block; width: 100%; max-height: 75vh; background: black }
 @media(max-width: 490px) { .downloads { flex-direction: column } .downloads > * { width: 225px } }
+
+/* The final page uses the original layout. All motion has a static fallback. */
+#editor { position: relative }
+#pointer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 24px;
+  opacity: 0;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 2px #0003);
+}
+article > :is(h2,p,a) span { display: inline-block; transform-origin: left center }
+.command { color: var(--syntax-command) }
+.brace { color: var(--syntax-brace) }
+.option { color: var(--syntax-option) }
+.comment { color: var(--syntax-comment) }
+#tex { color: var(--ink) }
+#tex .command { color: var(--syntax-command) }
+#tex .brace { color: var(--syntax-brace) }
+#tex .option { color: var(--syntax-option) }
+#tex .comment { color: var(--syntax-comment); font-style: italic }
+.caret { position: relative }
+.caret::after {
+  content: '';
+  position: absolute;
+  width: 2px;
+  height: 1.2em;
+  top: 0;
+  left: 100%;
+  background: var(--ink);
+}
+#build::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  border: 1px solid var(--ink);
+  opacity: 0;
+}
+#build.pressed::after { animation: pulse 380ms ease-out }
+@keyframes pulse {
+  from { opacity: .6; transform: scale(1) }
+  to { opacity: 0; transform: scale(1.5,1.8) }
+}
+@keyframes settle {
+  from { opacity: 0; transform: translateY(12px); filter: blur(4px) }
+}
+@keyframes darken {
+  from { background: transparent; backdrop-filter: blur(0) }
+}
+@keyframes cinema {
+  from { opacity: 0; clip-path: inset(49.9% 12% round 8px) }
+  35% { opacity: 1; clip-path: inset(47% 0 round 8px) }
+  to { clip-path: inset(0 round 8px) }
+}
+@keyframes download {
+  40% { transform: translateY(5px); opacity: 0 }
+  41% { transform: translateY(-5px); opacity: 0 }
+}
+@media (prefers-reduced-motion: no-preference) {
+  h1, .downloads > * { animation: settle .62s cubic-bezier(.16,1,.3,1) backwards }
+  h1 { animation-delay: .34s }
+  .downloads a { animation-delay: .47s }
+  .downloads span { animation-delay: .54s }
+  .downloads a:hover svg { animation: download .4s ease-in-out }
+  nav button { position: relative }
+  nav button:hover { text-decoration: none }
+  nav button::after {
+    content: '';
+    position: absolute;
+    inset: auto 0 6px;
+    height: 1px;
+    background: currentColor;
+    transform: scaleX(0);
+    transform-origin: right;
+    transition: transform .28s cubic-bezier(.2,.75,.23,1);
+  }
+  nav button:hover::after { transform: scaleX(1); transform-origin: left }
+  dialog[open] { animation: settle .32s cubic-bezier(.16,1,.3,1) }
+  dialog[open]::backdrop { animation: darken .35s ease-out }
+  dialog[open]:has(video:not([hidden])) { animation: cinema .62s cubic-bezier(.25,.8,.22,1) }
+}
+
+#logo { padding: 0 }
+#theme {
+  position: absolute;
+  right: 3vw;
+  top: 3vh;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+}
+#theme svg { width: 21px }
+#theme[aria-pressed="true"] .moon, #theme[aria-pressed="false"] .sun { display: none }
+@media(max-width: 480px) {
+  nav { padding-right: 42px; gap: 3.2vw; font-size: 14px }
+  #theme { right: 1vw }
+}
+#easter { padding: clamp(18px, 4vw, 32px) }
+#creator a { display: block; width: fit-content; margin: 12px 0; text-underline-offset: 4px }
+.files { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px }
+.files { text-underline-offset: 4px }
+@media (prefers-reduced-motion: no-preference) {
+  #theme svg, #tex { animation: settle .38s ease-out }
+  body { transition: background-color .25s, color .25s }
+  main img { transition: filter .25s }
+}
+header { position: sticky; top: 0; z-index: 1; background: var(--paper) }
+
+@font-face {
+  font-family: LoomAMS;
+  src: url(fonts/KaTeX_AMS-Regular.woff2);
+}
+@font-face {
+  font-family: LoomOperators;
+  src: url(fonts/KaTeX_Size1-Regular.woff2);
+}
+#symbols canvas {
+  position: fixed;
+  inset: 0 auto auto 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  opacity: .075;
+}
+[data-theme="dark"] #symbols canvas { filter: invert(1); opacity: .095 }
+#screensaver {
+  position: fixed;
+  right: max(3vw, env(safe-area-inset-right));
+  bottom: max(2vh, env(safe-area-inset-bottom));
+  width: 44px;
+  height: 44px;
+  padding: 10px 0 0;
+  font-size: 32px;
+  line-height: 1;
+  color: var(--muted);
+}
+#screensaver:is(:hover, :focus-visible, [aria-pressed="true"]) { color: var(--ink) }
+@media (prefers-reduced-motion: no-preference) {
+  #screensaver { transition: transform .35s ease, color .2s }
+  #screensaver[aria-pressed="true"] { transform: rotate(90deg) }
+}
+
+body { isolation: isolate }
+#symbols { position: fixed; inset: 0; z-index: -1; pointer-events: none }
+#symbols canvas { pointer-events: auto }
+#symbols canvas:hover { opacity: .16 }
+main { pointer-events: none }
+main > * { pointer-events: auto }
+
+.site-footer {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 12px 34px;
+  padding: 26px 20px 32px;
+  border-top: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--muted);
+  font-size: 15px;
+}
+.site-footer a { text-decoration: none; text-underline-offset: 4px }
+.site-footer a:hover { color: var(--ink); text-decoration: underline }
+
+nav .nav-link:hover { text-decoration: underline; text-underline-offset: 5px }
+#theme { z-index: 4 }
+body:has(#logo) main { min-height: calc(100svh - 72px) }
+.site-footer { border: none; padding: 16px 54px 24px; gap: 10px 22px; background: transparent }
+#screensaver { z-index: 2 }
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto }
+  ::view-transition-group(root) { animation-duration: .32s }
+}
+
+/* Phone layout: keep the landing view within the small viewport. */
+@media (max-width: 600px) {
+  body:has(#logo) {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    width: 100%;
+    height: 100svh;
+    min-height: 100svh;
+    overflow: hidden;
+  }
+  body:has(#logo) nav {
+    top: max(6px, env(safe-area-inset-top));
+    left: 0;
+    right: 0;
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 0 clamp(7px, 2vw, 12px);
+    padding: 0 46px 0 4px;
+    font-size: clamp(12px, 3.1vw, 14px);
+    line-height: 1.1;
+  }
+  body:has(#logo) nav button,
+  body:has(#logo) nav .nav-link { padding-block: 7px }
+  body:has(#logo) #theme {
+    top: max(5px, env(safe-area-inset-top));
+    right: max(5px, env(safe-area-inset-right));
+    width: 38px;
+    height: 38px;
+  }
+  body:has(#logo) main {
+    width: 100%;
+    height: auto;
+    min-height: 0;
+    padding: 76px 12px calc(14px + env(safe-area-inset-bottom));
+    align-content: center;
+  }
+  body:has(#logo) main img:not(.agent-marks img) { width: min(60vw, 240px) }
+  body:has(#logo) h1 {
+    margin: 16px 0 24px;
+    font-size: clamp(19px, 5.4vw, 25px);
+  }
+  body:has(#logo) .downloads { gap: 8px }
+  body:has(#logo) .downloads > * { height: 44px; width: 220px }
+  body:has(#logo) .site-footer {
+    flex-wrap: nowrap;
+    gap: 4px 12px;
+    padding: 8px 10px 8px 42px;
+    font-size: 12px;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  body:has(#logo) #screensaver {
+    left: max(7px, env(safe-area-inset-left));
+    right: auto;
+    bottom: calc(30px + env(safe-area-inset-bottom));
+    width: 28px;
+    height: 28px;
+    padding-top: 4px;
+    font-size: 25px;
+  }
+  body:has(#logo) dialog {
+    max-height: calc(100svh - 24px);
+    overflow: auto;
+  }
+  body:has(#logo) header { padding: 0 14px }
+  body:has(#logo) article,
+  body:has(#logo) #editor { padding: 20px }
+  body:has(#logo) pre { font-size: 12px }
+  body:has(#logo) video:not([hidden]) { max-height: 56svh }
+}
+
+@media (max-width: 350px) {
+  body:has(#logo) nav { gap: 0 6px; padding-right: 42px; font-size: 11.5px }
+  body:has(#logo) .site-footer { gap: 4px 8px; font-size: 11px; padding-right: 6px }
+}
+
+@media (max-width: 600px) and (max-height: 650px) {
+  body:has(#logo) main { padding-top: 68px; padding-bottom: 10px }
+  body:has(#logo) main img:not(.agent-marks img) { width: min(53vw, 205px) }
+  body:has(#logo) h1 { margin: 12px 0 18px; font-size: clamp(18px, 5vw, 23px) }
+  body:has(#logo) .downloads > * { height: 40px }
+}
+
+.agent-marks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px 22px;
+  padding: 0;
+  margin: 20px auto 0;
+  list-style: none;
+  font-size: 15px;
+}
+.agent-marks li { display: inline-flex; align-items: center; gap: 7px }
+.agent-marks img { width: 20px; height: 20px; object-fit: contain }
+
+#compatible-clis {
+  margin: 26px 0 14px;
+  padding-top: 18px;
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font: 500 12px/1.4 system-ui, sans-serif;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+}
+#about .agent-marks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 12px;
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.3;
+}
+#about .agent-marks li { gap: 10px }
+#about .agent-marks img { flex: none; width: 22px; height: 22px }
+[data-theme="dark"] #about .agent-marks img { filter: invert(1) }
+@media (max-width: 560px) {
+  #about .agent-marks { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 8px }
+  #about .agent-marks li { gap: 7px }
+}
+@media (max-width: 360px) {
+  #about .agent-marks { font-size: 14px }
+  #about .agent-marks img { width: 18px; height: 18px }
+}

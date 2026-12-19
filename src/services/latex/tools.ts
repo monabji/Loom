@@ -26,7 +26,7 @@ owner.on('end',stop);owner.on('error',stop);owner.resume();
 child.stdin.on('error',stop);
 process.stdout.on('error',stop);process.stderr.on('error',stop);
 child.stdout.pipe(process.stdout);child.stderr.pipe(process.stderr);
-process.stdin.pipe(child.stdin);process.stdin.on('end',stop);process.on('SIGTERM',stop);process.on('SIGINT',stop);
+process.stdin.pipe(child.stdin);if(process.env.LOOM_PIPE_INPUT!=='1')process.stdin.on('end',stop);process.on('SIGTERM',stop);process.on('SIGINT',stop);
 child.on('error',e=>{process.stderr.write(e.message);process.exit(127)});
 // Descendants can keep inherited output pipes open, preventing close.
 child.once('exit',()=>kill('SIGKILL'));
@@ -38,7 +38,12 @@ export function spawnOwnedTool(
   cwd?: string,
   env?: NodeJS.ProcessEnv,
 ) {
-  const environment: NodeJS.ProcessEnv = { ...process.env, ...env, ELECTRON_RUN_AS_NODE: '1' };
+  const environment: NodeJS.ProcessEnv = {
+    ...process.env,
+    LOOM_PIPE_INPUT: undefined,
+    ...env,
+    ELECTRON_RUN_AS_NODE: '1',
+  };
   environment.PATH = (environment.PATH ?? '').split(delimiter).filter(isAbsolute).join(delimiter);
   return spawn(process.execPath, ['-e', supervisor, executable, ...args], {
     cwd,
@@ -53,6 +58,7 @@ export function runTool(
   options: {
     cwd?: string;
     signal?: AbortSignal;
+    input?: string;
     timeoutMs?: number;
     maxOutputBytes?: number;
     env?: NodeJS.ProcessEnv;
@@ -64,7 +70,16 @@ export function runTool(
       reject(new Error('Operation cancelled.'));
       return;
     }
-    const child = spawnOwnedTool(executable, args, options.cwd, options.env);
+    const child = spawnOwnedTool(
+      executable,
+      args,
+      options.cwd,
+      options.input === undefined ? options.env : { ...options.env, LOOM_PIPE_INPUT: '1' },
+    );
+    if (options.input !== undefined) {
+      child.stdin.on('error', () => {});
+      child.stdin.end(options.input);
+    }
     let output = '',
       stdout = '',
       stderr = '',
@@ -79,7 +94,8 @@ export function runTool(
     };
     child.stdout.on('data', append('stdout'));
     child.stderr.on('data', append('stderr'));
-    const cancel = () => child.stdin.end();
+    const cancel = () =>
+      options.input === undefined ? child.stdin.end() : child.stdio[3]?.destroy();
     // A zero or negative timeout means no wall-clock guard. Builds use this so
     // a long thesis is never killed by a Loom-imposed compile timer; the user
     // can still cancel, and the process supervisor owns the child process tree.

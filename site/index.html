@@ -3,19 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Loom — An Agent Powered Desktop Latex editor</title>
+<meta name="description" content="Loom is an agent native LaTeX editor for writing, building, and refining research papers in one local workspace.">
+<title>Loom — An Agent Native LaTeX Editor.</title>
+<script>
+  try {
+    const saved = localStorage.getItem('loom-theme');
+    if (saved) document.documentElement.dataset.theme = saved;
+  } catch {}
+</script>
 <link rel="stylesheet" href="styles.css">
 <script defer src="main.js"></script>
 </head>
 <body>
+<div id="symbols" aria-hidden="true" hidden></div>
 <nav aria-label="Explore Loom">
-  <button data-page="about">About</button>
-  <button data-page="github">GitHub</button>
-  <button data-page="film"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2 14 8 4 14Z" fill="currentColor"/></svg>Launch film</button>
+  <a class="nav-link" href="features.html">Features</a>
+  <button data-page="about" aria-keyshortcuts="A" title="A">About</button>
+  <button data-page="creator" title="A note from the creator">Creator note</button>
+  <button data-page="github" aria-keyshortcuts="G" title="G">GitHub</button>
+  <button data-page="film" aria-keyshortcuts="Space" title="Space"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2 14 8 4 14Z" fill="currentColor"/></svg>Launch film</button>
 </nav>
+<button id="theme" aria-label="Dark mode" title="Toggle dark mode">
+  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+    <path class="moon" d="M21 14a9.4 9.4 0 0 1-11-11 9.4 9.4 0 1 0 11 11Z"/>
+    <g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></g>
+  </svg>
+</button>
 <main>
-  <img src="loom.svg" alt="Loom">
-  <h1>An Agent Powered Desktop Latex editor</h1>
+  <button id="logo" aria-label="Loom — view LaTeX source">
+  <picture>
+    <source media="(prefers-reduced-motion: no-preference)" srcset="loom.svg#draw">
+    <img src="loom.svg" alt="Loom">
+  </picture>
+  </button>
+  <h1>An Agent Native LaTeX Editor.</h1>
   <div class="downloads">
     <a href="https://github.com/monabji/Loom/releases/download/v1.0.0/Loom-1.0.0.AppImage">
       <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2v14m-6-6 6 6 6-6M3 16v5h18v-5"/></svg>Download for Linux
@@ -23,20 +44,75 @@
     <span>Windows <small>Coming soon</small></span>
   </div>
 </main>
+<button id="screensaver" aria-label="Math screensaver" aria-controls="symbols"
+        aria-pressed="false" title="Show screensaver">*</button>
 <dialog aria-labelledby="title">
   <header><span id="title"></span><button aria-label="Close" id="close">×</button></header>
-  <div id="editor"><pre></pre><button id="build">Build</button></div>
+  <div id="editor">
+    <pre aria-hidden="true"></pre>
+    <button id="build">Build</button>
+    <svg id="pointer" aria-hidden="true" viewBox="0 0 24 28">
+      <path d="M2 2 21 16 12 17 7 25Z" fill="#191917" stroke="white" stroke-width="1.8" stroke-linejoin="round"/>
+    </svg>
+  </div>
   <article id="about" hidden>
     <h2>About Loom</h2>
     <p>Loom is a desktop LaTeX editor for writing research papers. Your source files, references, and version history stay in your project on your computer.</p>
     <p>Ask an agent to revise a paragraph or fix a build error. Review the changes, then check the typeset page in the PDF preview.</p>
+    <h3 id="compatible-clis">Compatible CLIs</h3>
+    <ul class="agent-marks" aria-labelledby="compatible-clis">
+      <li><img src="assets/agents/codex.svg" alt="" width="20" height="20">Codex</li>
+      <li><img src="assets/agents/opencode.svg" alt="" width="20" height="20">OpenCode</li>
+      <li><img src="assets/agents/claudecode.svg" alt="" width="20" height="20">Claude Code</li>
+      <li><img src="assets/agents/grok.svg" alt="" width="20" height="20">Grok Build</li>
+      <li><img src="assets/agents/geminicli.svg" alt="" width="20" height="20">Gemini CLI</li>
+      <li><img src="assets/agents/pi.svg" alt="" width="20" height="20">Pi</li>
+    </ul>
+  </article>
+  <article id="creator" hidden>
+    <h2>A note from the creator</h2>
+    <p>I’m a college student in India, and I began building Loom because I wanted researchers to have a calmer place to write and stay close to their ideas.</p>
+    <p>OpenAI Prism inspired me. When it shut down, I missed having a thoughtful workspace made for research. I wanted to keep that spirit alive, so I started building Loom.</p>
+    <p>Loom is my small way of carrying that idea forward. I’m still learning as I build it, and every step means a lot to me. If there’s a feature you wish Loom had, I’d be grateful if you wrote to me. Your ideas could help shape what I build next.</p>
+    <a href="https://x.com/Monabji" target="_blank" rel="noopener">Write to me on X ↗</a>
+    <a href="https://monabji.github.io/manav-portfolio/" target="_blank" rel="noopener">More about me ↗</a>
   </article>
   <article id="github" hidden>
     <h2>Loom on GitHub</h2>
     <p>Explore the source code, report an issue, or contribute to Loom.</p>
     <a href="https://github.com/monabji/Loom">monabji/Loom ↗</a>
   </article>
-  <video hidden controls playsinline preload="none" aria-label="Orbit IX" src="orbit-ix.mp4"></video>
+  <section id="easter" hidden>
+    <pre id="tex">\documentclass{article}
+\usepackage{graphicx}
+\usepackage[hidelinks]{hyperref}
+\pagestyle{empty}
+
+\begin{document}
+\centering
+\vspace*{\fill}
+\includegraphics[width=.6\linewidth]{loom.pdf}
+
+\bigskip
+{\Large An Agent Native \LaTeX{} Editor.\par}
+
+\bigskip
+\href{https://github.com/monabji/Loom/releases/download/v1.0.0/Loom-1.0.0.AppImage}{Download for Linux}
+\quad Windows \textit{Coming soon}
+\vspace*{\fill}
+\end{document}</pre>
+    <div class="files">
+      <a id="download-tex" download="landing.tex">landing.tex ↓</a>
+      <a href="loom.pdf" download>loom.pdf ↓</a>
+      <a href="landing.pdf" target="_blank" rel="noopener">View PDF ↗</a>
+    </div>
+  </section>
+  <video hidden controls playsinline preload="none" aria-label="Launch film" src="orbit-ix.mp4"></video>
 </dialog>
+<footer class="site-footer">
+  <a href="getting-started.html">Getting started</a>
+  <a href="privacy.html">Privacy</a>
+  <a href="https://github.com/monabji/Loom">Loom on GitHub ↗</a>
+</footer>
 </body>
 </html>

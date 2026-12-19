@@ -487,7 +487,7 @@ export function ProjectPanel(props: {
             <div class="sidebar-empty chat-empty">
               <Icon name="chat" size={24} />
               <p>No conversations yet</p>
-              <span>Connect OpenCode or Codex to discuss your paper.</span>
+              <span>Connect a local agent to discuss your paper.</span>
               <button
                 class="text-button"
                 onClick={() => (props.onNewChat ? props.onNewChat() : setAgentInfo(true))}
@@ -868,8 +868,8 @@ export function ProjectPanel(props: {
       </Modal>
       <Modal open={agentInfo()} title="Agent not connected" onClose={() => setAgentInfo(false)}>
         <p>
-          Use the agent connection control below your source to connect OpenCode or Codex and start
-          a conversation about this paper.
+          Use the agent connection control below your source to connect a local agent and start a
+          conversation about this paper.
         </p>
       </Modal>
     </div>

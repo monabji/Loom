@@ -8,7 +8,9 @@ import {
   nativeSessionKey,
   type ConversationRef,
 } from './conversations';
-import { defaultAgentSettings, harnessSchema } from '../../contracts/agent';
+import { CliAdapter } from './cli';
+import { harnessExecutable } from './runtime';
+import { isCli, harnessNames, defaultAgentSettings, harnessSchema } from '../../contracts/agent';
 import type { AgentCommand, AgentState, HarnessKind } from '../../contracts/agent';
 import { ProjectService } from '../project/projects';
 import { BuildService } from '../latex/builds';
@@ -174,7 +176,7 @@ export class AgentService {
     s.version = connection.adapter.version;
     s.connection = connection.interrupted ? 'interrupted' : 'connected';
     s.ownership = connection.adapter.ownership;
-    s.toolsAvailable = s.ownership === 'loom';
+    s.toolsAvailable = !(connection.adapter instanceof CliAdapter) && s.ownership === 'loom';
     s.installed = true;
     s.permissions = [];
     s.questions = [];
@@ -268,10 +270,12 @@ export class AgentService {
     this.state = {
       projectId,
       harness: stored.harness ?? 'opencode',
-      providers: [
-        { id: 'opencode', installed: false, version: 'Not checked', auth: 'unknown' },
-        { id: 'codex', installed: false, version: 'Not checked', auth: 'unknown' },
-      ],
+      providers: harnessSchema.options.map((id) => ({
+        id,
+        installed: false,
+        version: 'Not checked',
+        auth: 'unknown',
+      })),
       connection: 'disconnected',
       installed: false,
       version: 'Not checked',
@@ -307,23 +311,29 @@ export class AgentService {
         'A previous agent process has not stopped. Wait for it to exit, then refresh to recover the paper.';
   }
   private async detect() {
-    const [opencode, codex] = await Promise.all([
-      OpenCodeAdapter.detect(this.projects.store.get('agent-runtime:opencode') ?? undefined),
-      CodexAdapter.detect(this.projects.store.get('agent-runtime:codex') ?? undefined),
-    ]);
-    this.state!.providers = this.state!.providers.map((p) => ({
+    const state = this.state!;
+    const detected = await Promise.all(
+      state.providers.map(({ id }) => {
+        const path = this.projects.store.get('agent-runtime:' + id) ?? undefined;
+        return id === 'codex'
+          ? CodexAdapter.detect(path)
+          : id === 'opencode'
+            ? OpenCodeAdapter.detect(path)
+            : harnessExecutable(id, path)
+                .catch(() => null)
+                .then((executable) => ({
+                  executable,
+                  installed: !!executable,
+                  version: executable
+                    ? (this.connections.get(id)?.adapter.version ?? 'Detected')
+                    : 'Not installed',
+                }));
+      }),
+    );
+    state.providers = state.providers.map((p, i) => ({
       ...p,
-      ...(p.id === 'opencode'
-        ? {
-            installed: opencode.installed,
-            version: opencode.version,
-            executable: opencode.executable ?? '',
-          }
-        : {
-            installed: codex.installed,
-            version: codex.version,
-            executable: codex.executable ?? '',
-          }),
+      ...detected[i],
+      executable: detected[i].executable ?? '',
     }));
     const current = this.state!.providers.find((p) => p.id === this.state!.harness)!;
     this.state!.installed = current.installed;
@@ -460,8 +470,15 @@ export class AgentService {
         canMutate: () =>
           !!this.state?.running && !!this.changes.running() && this.adapter?.ownership === 'loom',
       }).start();
-      const adapter =
-        command.harness === 'codex'
+      const adapter: HarnessAdapter = isCli(command.harness)
+        ? await CliAdapter.connect(
+            command.harness,
+            context.root,
+            command.executable ??
+              this.projects.store.get('agent-runtime:' + command.harness) ??
+              undefined,
+          )
+        : command.harness === 'codex'
           ? await CodexAdapter.owned(
               context.root,
               {
@@ -510,7 +527,7 @@ export class AgentService {
       s.installed = true;
       s.ownership = adapter.ownership;
       s.connection = 'connected';
-      s.toolsAvailable = adapter.ownership === 'loom';
+      s.toolsAvailable = !(adapter instanceof CliAdapter) && adapter.ownership === 'loom';
       s.models = await adapter.models(context.root);
       connection.models = s.models;
       if (adapter instanceof OpenCodeAdapter || adapter instanceof OpenCodeClassicAdapter) {
@@ -600,7 +617,7 @@ export class AgentService {
           try {
             await this.connect({ type: 'connect', projectId: command.projectId, harness });
           } catch (error) {
-            s.error = `Could not reconnect ${harness === 'codex' ? 'Codex' : 'OpenCode'}: ${error instanceof Error ? error.message : 'Connection failed'}. Open Agent connections to retry.`;
+            s.error = `Could not reconnect ${harnessNames[harness]}: ${error instanceof Error ? error.message : 'Connection failed'}. Open Agent connections to retry.`;
           }
         }
         if (command.detect || s.version === 'Not checked') await this.detect();
@@ -781,7 +798,7 @@ export class AgentService {
         const errorContext = diagnosticContext(context, buildState, command.workspaceContext);
         const selection = command.selection;
         const history = this.sessions.find((ref) => ref.id === s.sessionId)?.history ?? [];
-        const handoff = (history.at(-1)?.harness !== s.harness ? history : [])
+        const handoff = (isCli(s.harness) || history.at(-1)?.harness !== s.harness ? history : [])
           .filter((message) => message.role === 'user' || message.role === 'assistant')
           .slice(-12)
           .map((message) => `${message.role} (${message.harness ?? 'agent'}): ${message.text}`)

@@ -6,3 +6,4 @@ Bundled locally so provider identification works offline. Marks belong to their 
 - `ProviderLogo.tsx`: monochrome OpenAI mark from [OpenCode’s provider icon catalog](https://github.com/anomalyco/opencode/blob/dev/packages/ui/src/assets/icons/provider/openai.svg). Used to identify Codex, following [OpenAI’s brand guidelines](https://openai.com/brand/). Its path geometry remains unchanged; the inline SVG inherits the surrounding monochrome text color.
 
 Retrieved 4 November 2026. No remote assets are loaded at runtime.
+- Claude Code, Grok, Gemini CLI and Pi marks from @lobehub/icons-static-svg 1.107.0 (MIT, see LobeHub-LICENSE).

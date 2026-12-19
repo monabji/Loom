@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Features — Loom</title>
+<script>
+  let mode = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  try { mode = localStorage.getItem('loom-theme') || mode } catch {}
+  document.documentElement.dataset.theme = mode;
+</script>
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="features.css">
+<script defer src="features.js"></script>
+</head>
+<body>
+<div class="mast"><a href="index.html">← Loom</a><h1>Features</h1><a href="getting-started.html">Get started ↗</a></div>
+<main class="tour">
+  <div class="choices" role="group" aria-label="Choose a feature">
+    <button aria-controls="themes" aria-pressed="true">Themes</button>
+    <button aria-controls="preview" aria-pressed="false">Live PDF</button>
+    <button aria-controls="agents" aria-pressed="false">Agent edits</button>
+    <button aria-controls="studio" aria-pressed="false">Manuscript Studio</button>
+    <button aria-controls="verification" aria-pressed="false">Verification</button>
+    <button aria-controls="references" aria-pressed="false">arXiv references</button>
+    <button aria-controls="history" aria-pressed="false">History</button>
+  </div>
+  <section id="themes">
+    <h2>Six themes, each in light and dark.</h2>
+    <p>Choose a palette for the editor and sidebar. The paper stays white, just as it will print.</p>
+    <button id="frame" aria-describedby="hint" aria-label="Play theme tour">
+      <img src="assets/loom-light.png" width="1600" height="1000" alt="Loom in light mode with LaTeX beside a typeset paper">
+    </button>
+    <div class="controls">
+      <button id="previous" aria-label="Previous theme">←</button>
+      <span id="name">Loom · Light</span>
+      <button id="next" aria-label="Next theme">→</button>
+      <button id="play">▷ Play</button>
+    </div>
+    <small id="hint">Click the workspace to play or pause.</small>
+  </section>
+  <section id="preview" hidden>
+    <h2>From source to typeset page.</h2>
+    <p>Pause while writing and Loom builds your PDF locally. Double-click a passage in the preview to jump back to its source.</p>
+    <figure class="shot"><img src="assets/features-preview.png" width="1600" height="1000" loading="lazy" alt="Loom in light mode with LaTeX source beside its compiled PDF preview"></figure>
+  </section>
+  <section id="agents" hidden>
+    <h2>Ask for an edit in context.</h2>
+    <p>Select a passage or attach a build log. Ask your agent to make changes, then review the diff and undo edits you don’t want.</p>
+    <ul class="agent-marks" aria-label="Supported agents">
+      <li><img src="assets/agents/codex.svg" alt="" width="20" height="20">Codex</li>
+      <li><img src="assets/agents/opencode.svg" alt="" width="20" height="20">OpenCode</li>
+      <li><img src="assets/agents/claudecode.svg" alt="" width="20" height="20">Claude Code</li>
+      <li><img src="assets/agents/grok.svg" alt="" width="20" height="20">Grok Build</li>
+      <li><img src="assets/agents/geminicli.svg" alt="" width="20" height="20">Gemini CLI</li>
+      <li><img src="assets/agents/pi.svg" alt="" width="20" height="20">Pi</li>
+    </ul>
+    <figure class="shot"><img src="assets/features-agents.png" width="1600" height="1000" loading="lazy" alt="Loom in light mode reviewing an agent’s suggested change as a diff, with Undo all and Keep all"></figure>
+  </section>
+  <section id="studio" hidden>
+    <h2>See how the paper fits together.</h2>
+    <p>Open Manuscript Studio with Ctrl + Shift + M. Compare section lengths, check reading time and select a section to jump straight to its source.</p>
+    <figure class="shot"><img src="assets/features-studio.png" width="1600" height="1000" loading="lazy" alt="Manuscript Studio in Loom’s light mode showing word count, reading time, section balance and submission preflight"></figure>
+  </section>
+  <section id="verification" hidden>
+    <h2>Catch a broken reference before submission.</h2>
+    <p>Run a quality check for missing citation keys, duplicate labels and undefined references. Submission preflight also flags missing files before you export an arXiv ZIP.</p>
+    <figure class="shot"><img src="assets/features-verification.png" width="1600" height="1000" loading="lazy" alt="Manuscript Studio quality check in light mode reporting an undefined reference with no matching label"></figure>
+  </section>
+  <section id="references" hidden>
+    <h2>From arXiv to a citation.</h2>
+    <p>Search arXiv from the editor, read the abstract and preview the BibTeX entry. Choose a citation key, add the record to your bibliography and cite it where you’re writing.</p>
+    <figure class="shot"><img src="assets/features-references.png" width="1600" height="1000" loading="lazy" alt="Loom’s References dialog in light mode showing the arXiv record for Attention Is All You Need with its abstract and BibTeX preview"></figure>
+  </section>
+  <section id="history" hidden>
+    <h2>Go back to a working draft.</h2>
+    <p>Checkpoints preserve the files in your project together. Restore an earlier version of the manuscript, its bibliography and its figures. Loom takes another checkpoint before restoring.</p>
+    <figure class="shot"><img src="assets/features-history.png" width="1600" height="1000" loading="lazy" alt="Loom’s Version history dialog in light mode listing a manual Before review checkpoint with its project files"></figure>
+  </section>
+</main>
+</body>
+</html>

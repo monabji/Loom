@@ -7,15 +7,8 @@ import {
   type AgentMessage,
   type HarnessKind,
 } from '../../contracts/agent';
-const nativeIds = z
-  .object({
-    opencode: z.string().min(1).max(160).optional(),
-    codex: z.string().min(1).max(160).optional(),
-  })
-  .strict();
-const settings = z
-  .object({ opencode: agentSettingsSchema.optional(), codex: agentSettingsSchema.optional() })
-  .strict();
+const nativeIds = z.partialRecord(harnessSchema, z.string().min(1).max(160));
+const settings = z.partialRecord(harnessSchema, agentSettingsSchema);
 export const conversationSchema = z
   .object({
     id: z.string().min(1).max(160),

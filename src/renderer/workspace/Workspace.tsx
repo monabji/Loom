@@ -1340,7 +1340,7 @@ export function Workspace() {
                     else
                       showUnavailable(
                         'Agent conversations',
-                        'Open a paper folder, then connect OpenCode or Codex to start a conversation.',
+                        'Open a paper folder, then connect a local agent to start a conversation.',
                       );
                   }}
                 />
@@ -2839,7 +2839,7 @@ export function Workspace() {
           </section>
           <section class="dialog-section">
             <h3>Agent</h3>
-            <p>Use OpenCode or Codex with this paper.</p>
+            <p>Use a local agent with this paper.</p>
             <button
               class="secondary-button"
               onClick={() => {

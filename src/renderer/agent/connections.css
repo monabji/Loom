@@ -33,6 +33,7 @@ dialog:has(.agent-connections) .modal-body {
 }
 
 .agent-provider-rail {
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   min-width: 0;

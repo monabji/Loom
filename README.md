@@ -40,7 +40,7 @@ Open the folder for one paper. Loom scans up to 2,000 files and 32 MiB of indexe
 - **Review changes.** Comment on the PDF and compare saved versions. If you use Git, you can review and commit changes in Loom.
 - **Prepare a submission.** Build the PDF after your last edit. In Manuscript Studio, choose **Submission** then **Export arXiv ZIP**. Loom saves the ZIP on your computer. It doesn’t submit your paper.
 
-**Optional AI help:** Install and sign in to OpenCode or Codex separately. An assistant can read and edit files under its own permissions. Your requests may send parts of your paper to its provider. [See what leaves your computer](docs/DATA-FLOW.md).
+**Optional AI help:** Install and sign in to OpenCode, Codex, Claude Code, Grok Build, Gemini CLI, or Pi separately. The latter four run one CLI request at a time with their configured default model, recent conversation context, and file review. They do not support interactive approvals, streaming, images, or Loom MCP tools. An assistant can read and edit files under its own permissions. Your requests may send parts of your paper to its provider. [See what leaves your computer](docs/DATA-FLOW.md).
 
 ## Build from source
 

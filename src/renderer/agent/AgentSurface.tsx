@@ -10,7 +10,7 @@ import {
 import { IconButton, Modal } from '../ui/primitives';
 import { Icon } from '../ui/Icon';
 import { MessageBody } from './MessageBody';
-import { ProviderLogo } from '../ui/ProviderLogo';
+import { ProviderLogo, providerName } from '../ui/ProviderLogo';
 import { type AgentWorkspace } from './workspace';
 import { AgentChatMenus } from './AgentMenus';
 import { imageMime } from '../../domain/images';
@@ -92,7 +92,7 @@ export function AgentChats(props: {
                     </span>
                     <small>
                       {(ref.harnesses ?? [ref.harness])
-                        .map((kind) => (kind === 'codex' ? 'Codex' : 'OpenCode'))
+                        .map((kind) => providerName(kind))
                         .join(' · ')}
                     </small>
                   </span>
@@ -520,9 +520,7 @@ export function AgentConversation(props: { agent: AgentWorkspace; onNewChat: () 
                       {message.role === 'user'
                         ? 'You'
                         : message.role === 'assistant'
-                          ? (message.harness ?? a.state()?.harness) === 'codex'
-                            ? 'Codex'
-                            : 'OpenCode'
+                          ? providerName(message.harness ?? a.state()?.harness ?? 'opencode')
                           : 'Request status'}
                       {message.state ? ' · ' + message.state : ''}
                     </small>
@@ -1032,8 +1030,8 @@ export function AgentComposer(props: {
           <div class="agent-connect-prompt" role="status">
             <span>
               {a.initializing()
-                ? 'Checking OpenCode and Codex…'
-                : 'Connect OpenCode or Codex to ask about your paper.'}
+                ? 'Checking local agents…'
+                : 'Connect an agent to ask about your paper.'}
             </span>
             <button class="secondary-button" onClick={props.onConnect}>
               Connect agent
@@ -1054,7 +1052,7 @@ export function AgentComposer(props: {
                     if (harness) void a.connect(harness);
                   }}
                 >
-                  Reconnect {a.state()?.harness === 'codex' ? 'Codex' : 'OpenCode'}
+                  Reconnect {providerName(a.state()?.harness ?? 'opencode')}
                 </button>
               }
             >

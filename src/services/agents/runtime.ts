@@ -6,7 +6,7 @@ import { findExecutable, runTool } from '../latex/tools';
 // AppImages launched by the desktop do not inherit interactive shell initialization.
 // Keep PATH precedence and share the same search path with e.g. #!/usr/bin/env node
 // wrappers. Never source shell files, scan the paper folder or change process.env.
-export function harnessEnvironment(name: 'opencode' | 'codex') {
+export function harnessEnvironment(name: import('../../contracts/agent').HarnessKind) {
   const home = homedir();
   const directories = (process.env.PATH ?? '').split(delimiter).filter(isAbsolute);
   if (process.platform !== 'win32' && isAbsolute(home) && !home.includes(delimiter)) {
@@ -24,7 +24,7 @@ export function harnessEnvironment(name: 'opencode' | 'codex') {
 }
 
 export async function harnessExecutable(
-  name: 'opencode' | 'codex',
+  name: import('../../contracts/agent').HarnessKind,
   override?: string,
 ): Promise<string | null> {
   if (!override) return findExecutable(name, harnessEnvironment(name).PATH);
@@ -51,7 +51,10 @@ export function displayVersion(value: unknown) {
     : 'Unknown';
 }
 
-export async function detectHarness(name: 'opencode' | 'codex', override?: string) {
+export async function detectHarness(
+  name: import('../../contracts/agent').HarnessKind,
+  override?: string,
+) {
   let executable: string | null;
   try {
     executable = await harnessExecutable(name, override);

@@ -1,3 +1,4 @@
+import { isCli } from '../../contracts/agent';
 import { createMemo, createSignal, createUniqueId, For, onCleanup, Show, type JSX } from 'solid-js';
 import type { AgentWorkspace } from './workspace';
 import { modelIdentity } from './workspace';
@@ -190,7 +191,16 @@ export function AgentChatMenus(props: { agent: AgentWorkspace; onConnect: () => 
   const disabled = () => a.busy() || a.state()?.running || a.submitting();
   const ready = () => a.state()?.connection === 'connected';
   const availableModes = () =>
-    modes.filter((entry) => entry.id !== 'auto' || a.state()?.harness === 'codex');
+    isCli(a.state()?.harness ?? 'codex')
+      ? [
+          { ...modes[0], name: 'Read only', description: 'Use plan mode or read tools only.' },
+          {
+            ...modes[1],
+            description:
+              'Allow file edits under CLI policy. Interactive approvals are unavailable.',
+          },
+        ]
+      : modes.filter((entry) => entry.id !== 'auto' || a.state()?.harness === 'codex');
   const mode = () => availableModes().find((m) => m.id === a.settings().permissionMode) ?? modes[1];
   const reasoning = () => a.settings().reasoning || a.model()?.defaultReasoning || '';
   return (

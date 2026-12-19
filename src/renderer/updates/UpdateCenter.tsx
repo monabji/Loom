@@ -284,7 +284,7 @@ export function AboutPanel(props: {
       </p>
       <p class="help-text">
         Built with Electron, SolidJS, CodeMirror 6, Yjs, PDF.js and SQLite. Agent connections use
-        the authentication and permissions of OpenCode or Codex.
+        the authentication and permissions of a local agent.
       </p>
     </div>
   );
