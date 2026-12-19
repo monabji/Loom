@@ -254,7 +254,7 @@ export function ManuscriptStudio(props: {
       <div class="studio">
         <div class="studio-hero">
           <div>
-            <p class="studio-eyebrow">Deadline-safe · local · reviewable</p>
+            <p class="studio-eyebrow">Current project</p>
             <h3>{props.projects.project()?.name ?? 'Open a paper'}</h3>
           </div>
           <div class="studio-hero-actions">
@@ -356,8 +356,8 @@ export function ManuscriptStudio(props: {
                     <div>
                       <h3>Prose and LaTeX quality</h3>
                       <p class="muted">
-                        Offline spell and grammar checks, structural LaTeX lint, and optional
-                        chktex/lacheck when installed. Nothing leaves this computer.
+                        Check spelling, grammar and LaTeX locally. Loom also runs chktex and lacheck
+                        when installed.
                       </p>
                     </div>
                     <div class="studio-inline-actions">
@@ -475,18 +475,41 @@ export function ManuscriptStudio(props: {
                       fallback={
                         <div class="studio-success">
                           <Icon name="check" size={18} />
-                          <span>No findings in this file. Keep writing.</span>
+                          <span>
+                            {' '}
+                            {props.studio.issues().length
+                              ? 'No findings match this filter.'
+                              : 'No findings in this file. Keep writing.'}
+                          </span>
                         </div>
                       }
                     >
                       <ul class="studio-issues">
                         <For each={filteredIssues().slice(0, 300)}>
                           {(issue) => (
-                            <li classList={{ [issue.severity]: true }}>
+                            <li>
                               <div class="studio-issue-main">
-                                <span class={`studio-severity ${issue.severity}`}>
-                                  {issue.severity}
-                                </span>
+                                <div class="studio-issue-meta">
+                                  <span class={`studio-issue-kind ${issue.severity}`}>
+                                    <Icon
+                                      name={issue.severity === 'info' ? 'info' : 'warning'}
+                                      size={14}
+                                    />
+                                    {issue.severity}
+                                  </span>
+                                  <Show when={issue.path}>
+                                    <button
+                                      class="text-button"
+                                      title={issue.path ?? undefined}
+                                      onClick={() => {
+                                        props.onClose();
+                                        props.onLocate(issue.path!, issue.line, issue.column);
+                                      }}
+                                    >
+                                      {issue.path?.split(/[\/]/).pop()} · Line {issue.line}
+                                    </button>
+                                  </Show>
+                                </div>
                                 <div>
                                   <p>{issue.message}</p>
                                   <Show when={issue.excerpt}>
@@ -499,27 +522,14 @@ export function ManuscriptStudio(props: {
                                   </Show>
                                 </div>
                               </div>
-                              <div class="studio-issue-actions">
-                                <Show when={issue.path}>
-                                  <button
-                                    class="text-button"
-                                    onClick={() => {
-                                      props.onClose();
-                                      props.onLocate(issue.path!, issue.line, issue.column);
-                                    }}
-                                  >
-                                    Show
-                                  </button>
-                                </Show>
-                                <Show when={issue.suggestion !== null}>
-                                  <button
-                                    class="text-button"
-                                    onClick={() => void props.studio.applyIssue(issue)}
-                                  >
-                                    Apply
-                                  </button>
-                                </Show>
-                              </div>
+                              <Show when={issue.suggestion !== null}>
+                                <button
+                                  class="secondary-button studio-apply"
+                                  onClick={() => void props.studio.applyIssue(issue)}
+                                >
+                                  Apply fix
+                                </button>
+                              </Show>
                             </li>
                           )}
                         </For>
@@ -1070,6 +1080,9 @@ function OverviewPanel(props: {
   buildReady: boolean;
   stale: boolean;
 }) {
+  const longestSection = createMemo(
+    () => props.overview?.sections.reduce((max, section) => Math.max(max, section.words), 1) ?? 1,
+  );
   return (
     <section class="studio-section">
       <Show
@@ -1078,7 +1091,7 @@ function OverviewPanel(props: {
           <div class="studio-empty">
             <Icon name="section" size={24} />
             <h3>Measure the whole paper</h3>
-            <p class="muted">Counts, section balance and a quality pulse appear here.</p>
+            <p class="muted">See word counts, section lengths and submission checks.</p>
             <button class="secondary-button" onClick={props.onAnalyze}>
               Analyze manuscript
             </button>
@@ -1131,6 +1144,11 @@ function OverviewPanel(props: {
                             <span>{section.title}</span>
                             <small>{section.path.replace(/\.tex$/, '')}</small>
                           </button>
+                          <span aria-hidden="true" class="studio-length">
+                            <span
+                              style={{ width: `${(100 * section.words) / longestSection()}%` }}
+                            />
+                          </span>
                           <strong>{section.words.toLocaleString()} words</strong>
                         </li>
                       )}
@@ -1139,7 +1157,7 @@ function OverviewPanel(props: {
                 </Show>
               </div>
               <aside class="studio-insights">
-                <h3>Submission pulse</h3>
+                <h3>Submission readiness</h3>
                 <ul>
                   <li>
                     <Icon name={props.buildReady ? 'check' : 'info'} size={15} />
