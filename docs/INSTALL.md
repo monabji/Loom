@@ -4,8 +4,8 @@ Loom runs locally. There is no Loom account, and installing Loom does not upload
 anywhere. This page covers the two desktop installs: the **Linux AppImage** and the
 **Windows installer**.
 
-Builds differ, so check the assets of the release you download. Loom **1.0.0** includes a Linux
-x86_64 AppImage and an unsigned Windows x64 installer. The older **0.3.0** release is a Linux
+Builds differ, so check the assets of the release you download. Loom **1.1.1** provides a Linux
+x86_64 AppImage. Only use the Windows instructions if the installer is listed. The older **0.3.0** release is a Linux
 AppImage only and needs a separate TeX installation for PDF previews. Builds from this source tree include a basic
 TeX toolchain (TinyTeX: `latexmk`, pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, `kpsewhich` and
 SyncTeX — the packager fails the build if any of them is missing — plus the TexLab language
@@ -21,7 +21,7 @@ Download `Loom-<version>.AppImage` and its matching `Loom-<version>.AppImage.sha
 same release into one folder, then verify and run:
 
 ```sh
-version=1.0.0
+version=1.1.1
 sha256sum -c "Loom-$version.AppImage.sha256" &&
   chmod +x "Loom-$version.AppImage" &&
   "./Loom-$version.AppImage"

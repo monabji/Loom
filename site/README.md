@@ -15,8 +15,8 @@ Then open `http://localhost:8000`. The site has no build step or package depende
 
 ## Publishing
 
-The site uses relative paths and can be hosted from the repository root with GitHub Pages or any
-static host. The Linux download and source links point to the main [Loom repository](https://github.com/monabji/Loom).
+Production uses [Cloudflare Pages](https://loom-latex.pages.dev/) with direct uploads.
+From the repository root, run `wrangler pages deploy site --project-name loom-latex --branch main` after verifying release assets. The Linux download and source links point to the main [Loom repository](https://github.com/monabji/Loom).
 Windows availability is shown as coming soon until a supported installer is published.
 
 The desktop screenshots were captured from Loom's actual workspace in each of its six themes in
