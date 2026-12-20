@@ -16,8 +16,34 @@ Then open `http://localhost:8000`. The site has no build step or package depende
 ## Publishing
 
 Production uses [Cloudflare Pages](https://loom-latex.pages.dev/) with direct uploads.
-From the repository root, run `wrangler pages deploy site --project-name loom-latex --branch main` after verifying release assets. The Linux download and source links point to the main [Loom repository](https://github.com/monabji/Loom).
-Windows availability is shown as coming soon until a supported installer is published.
+The Pages project is configured by `wrangler.toml` at the repository root: `site` is the static
+output, `functions/` holds the Pages Functions, and the `DB` binding points at the
+`loom-analytics` D1 database. From the repository root, run:
+
+```sh
+npx wrangler pages deploy --branch main
+```
+
+The Linux download and source links point to the main
+[Loom repository](https://github.com/monabji/Loom). Windows availability is shown as coming
+soon until a supported installer is published.
+
+## Analytics
+
+The site counts pageviews and clicks with `site/track.js`. Events go to `/api/event`
+(`functions/api/event.js`) and are stored in D1. No cookies, IP addresses, or user-agent
+strings are stored; Do Not Track and Global Privacy Control are honored. The dashboard at
+[loom-latex.pages.dev/dashboard](https://loom-latex.pages.dev/dashboard) reads aggregates from
+`/api/stats` (`functions/api/stats.js`).
+
+Create or update the table with:
+
+```sh
+npx wrangler d1 execute loom-analytics --remote --file=./site/analytics-schema.sql
+```
+
+To require a key for the dashboard and stats API, set a `DASHBOARD_KEY` variable or secret on
+the Pages project; the dashboard asks for it once and remembers it locally.
 
 The desktop screenshots were captured from Loom's actual workspace in each of its six themes in
 both light and dark mode. The sample paper is typeset in a two-column IEEE style, with a Kalman

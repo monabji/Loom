@@ -6,6 +6,7 @@ release/
 coverage/
 .vite/
 .cache/
+.wrangler/
 *.tsbuildinfo
 
 # Local configuration and credentials

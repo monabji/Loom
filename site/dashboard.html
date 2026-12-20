@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analytics - Loom</title>
+<meta name="robots" content="noindex">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="dashboard.css">
+<script defer src="dashboard.js"></script>
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>Site analytics</h1>
+    <p class="sub">Loom website · first-party, cookieless counts</p>
+  </div>
+  <div class="controls">
+    <div class="range" role="group" aria-label="Time range">
+      <button type="button" data-days="7">7d</button>
+      <button type="button" data-days="30" class="on">30d</button>
+      <button type="button" data-days="90">90d</button>
+      <button type="button" data-days="365">1y</button>
+    </div>
+    <button type="button" id="refresh" title="Refresh" aria-label="Refresh">↻</button>
+  </div>
+</header>
+
+<form id="key-form" hidden>
+  <label for="key">This dashboard is locked. Enter its key:</label>
+  <input id="key" type="password" autocomplete="current-password" placeholder="Dashboard key">
+  <button type="submit">Unlock</button>
+</form>
+
+<section class="cards" aria-label="Summary">
+  <article class="card"><h2>Visitors</h2><p class="value" id="visitors">-</p><p class="meta">distinct browser sessions</p></article>
+  <article class="card"><h2>Pageviews</h2><p class="value" id="views">-</p><p class="meta">pages opened</p></article>
+  <article class="card"><h2>Clicks</h2><p class="value" id="clicks">-</p><p class="meta">links and buttons</p></article>
+  <article class="card"><h2>Clicks per view</h2><p class="value" id="rate">-</p><p class="meta">engagement</p></article>
+</section>
+
+<section class="panel wide">
+  <h2>Traffic over time</h2>
+  <div id="chart" class="chart-body"></div>
+  <div class="legend">
+    <span class="k views">Pageviews</span>
+    <span class="k clicks">Clicks</span>
+    <span class="k visitors">Visitors</span>
+  </div>
+</section>
+
+<div class="grid">
+  <section class="panel"><h2>Top pages</h2><div id="pages"></div></section>
+  <section class="panel"><h2>Top clicks</h2><div id="targets"></div></section>
+  <section class="panel"><h2>Referrers</h2><div id="sources"></div></section>
+  <section class="panel"><h2>Countries</h2><div id="countries"></div></section>
+</div>
+
+<p class="foot">Counts from Cloudflare D1 · no cookies, no IP addresses stored · <a href="index.html">back to the site</a></p>
+</body>
+</html>

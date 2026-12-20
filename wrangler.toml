@@ -1,0 +1,9 @@
+name = "loom-latex"
+pages_build_output_dir = "./site"
+compatibility_date = "2026-12-18"
+
+# Analytics database for the website dashboard (site/functions/api).
+[[d1_databases]]
+binding = "DB"
+database_name = "loom-analytics"
+database_id = "6842a3b0-dbe1-4713-8a72-b16342c63dd3"

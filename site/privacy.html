@@ -14,6 +14,7 @@
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="pages.css">
+<script defer src="track.js"></script>
 </head>
 <body>
 <nav class="document-nav" aria-label="Site navigation"><a href="index.html">← Loom</a></nav>
@@ -36,6 +37,9 @@
     </tbody>
   </table>
   <p>Assistant providers and Git remotes are chosen by you. Their own privacy and retention policies apply to data they receive. Loom does not proxy assistant requests or store provider credentials.</p>
+
+  <h2>This website</h2>
+  <p>The Loom website counts pageviews and clicks so we can see which pages and links people use. The counts are stored in Cloudflare D1 and contain the page path, the label of the clicked link or button, the referring site's hostname, the country Cloudflare resolves the request in, and a random per-session ID kept in <code>sessionStorage</code>. No cookies, IP addresses, or user-agent strings are stored, the ID disappears when the browser session ends, and Do Not Track or Global Privacy Control are honored. The Loom desktop app does no such tracking.</p>
 
   <h2>Storage and encryption</h2>
   <p>Loom does not encrypt files at rest. Your project files, local database, search index, recovery history, and cached application data rely on your operating system account and disk protections. Use full-disk encryption and encrypted backups if you need them.</p>
