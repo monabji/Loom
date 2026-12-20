@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { sampleChoices } from './samples';
 export const relativePath = z
   .string()
   .min(1)
@@ -169,13 +170,8 @@ export const projectChoiceSchema = z.enum([
   'import-folder',
   'import-zip',
   'main-folder',
-  'sample',
-  'sample-biber',
-  'sample-bibtex',
-  'sample-ambiguous',
-  'sample-broken',
-  'sample-missing-package',
-]);
+  ...sampleChoices,
+] as const);
 export type ProjectChoice = z.infer<typeof projectChoiceSchema>;
 
 export const chooseFileRequestSchema = z

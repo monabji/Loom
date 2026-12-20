@@ -472,6 +472,266 @@ function bibliographyLint(files: LintFile[], issues: LintIssue[]): BibliographyR
   return records;
 }
 
+/** One source graphic that needs an accessible alternative. */
+export type FigureAlternative = {
+  path: string;
+  line: number;
+  offset: number;
+  length: number;
+  kind: 'includegraphics' | 'tikzpicture';
+  source: string;
+  alt: string | null;
+};
+
+function groupedValue(
+  text: string,
+  open: number,
+  delimiter: '{' | '[' = '{',
+): { value: string; end: number } | null {
+  if (text[open] !== delimiter) return null;
+  const close = delimiter === '{' ? '}' : ']';
+  let braces = 0;
+  for (let i = open + 1; i < text.length; i++) {
+    const char = text[i];
+    if (char === '\\') i++;
+    else if (char === close && braces === 0) return { value: text.slice(open + 1, i), end: i + 1 };
+    else if (char === '{') braces++;
+    else if (char === '}') braces--;
+  }
+  return null;
+}
+
+function nextArgument(text: string, offset: number): number {
+  while (/\s/.test(text[offset] ?? '')) offset++;
+  return offset;
+}
+
+function sourceKeys(list: string): Map<string, string> {
+  const keys = new Map<string, string>();
+  function add(entry: string) {
+    const equals = entry.indexOf('=');
+    const key = (equals < 0 ? entry : entry.slice(0, equals)).trim();
+    const value = equals < 0 ? '' : entry.slice(equals + 1).trim();
+    keys.set(key, groupedValue(value, 0)?.value ?? value);
+  }
+
+  const separators = /\\.|[{},]/gs;
+  let start = 0;
+  let depth = 0;
+  for (const match of list.matchAll(separators)) {
+    if (match[0] === '{') depth++;
+    else if (match[0] === '}') depth--;
+    else if (match[0] === ',' && depth === 0) {
+      add(list.slice(start, match.index));
+      start = match.index + 1;
+    }
+  }
+  add(list.slice(start));
+  return keys;
+}
+
+function cleanAlt(value: string | undefined): string | null {
+  return value?.replace(/\s+/g, ' ').trim() || null;
+}
+
+function tikzCommandEnd(text: string, start: number): number | undefined {
+  const options = groupedValue(text, start, '[');
+  const body = nextArgument(text, options?.end ?? start);
+  if (text[body] === '{') return groupedValue(text, body)?.end;
+
+  // In the unbraced shorthand, TikZ reads one path through its semicolon.
+  const tokens = /\\[a-zA-Z@]+|\\.|[{};]/gs;
+  tokens.lastIndex = body;
+  for (let token = tokens.exec(text); token; token = tokens.exec(text)) {
+    if (token[0] === ';') return tokens.lastIndex;
+    if (/^(?:\}|\\(?:begin|end|tikz|includegraphics|tagmcend|tagstructend))$/.test(token[0])) break;
+    if (token[0] === '{') {
+      const group = groupedValue(text, token.index);
+      if (!group) break;
+      tokens.lastIndex = group.end;
+    }
+  }
+  return undefined;
+}
+
+/** Find literal graphics and source-level alternatives without compiling TeX. */
+export function figureAlternatives(files: LintFile[]): FigureAlternative[] {
+  type Tag = { kind: string | undefined; end?: number };
+  type Structure = Tag & { alt: string | null; used: boolean };
+  type Content = Tag & { structure: Structure | undefined };
+  type Graphic = {
+    figure: FigureAlternative;
+    end: number;
+    structure: Structure | undefined;
+    content: Content | undefined;
+  };
+
+  const figures: FigureAlternative[] = [];
+  for (const file of files) {
+    if (!/\.(tex|sty|cls)$/i.test(file.path)) continue;
+    const text = withoutComments(file.text);
+    const commands = /\\(?:[a-zA-Z@]+|[^\n])/g;
+    const graphics: Graphic[] = [];
+    const structures: Structure[] = [];
+    const contents: Content[] = [];
+    let description: { alt: string | null; offset: number } | undefined;
+    let pictureDepth = 0;
+    let picture: Graphic | undefined;
+
+    for (let match = commands.exec(text); match; match = commands.exec(text)) {
+      const command = match[0];
+      const offset = match.index;
+      const commandEnd = commands.lastIndex;
+      const start = nextArgument(text, commandEnd);
+      const structure = structures.at(-1);
+      const content = contents.at(-1);
+      const record = (
+        kind: FigureAlternative['kind'],
+        end: number,
+        source: string,
+        alt: string | null,
+        length = end - offset,
+      ): Graphic => {
+        description = undefined;
+        const graphic = {
+          figure: {
+            path: file.path,
+            line: position(file.text, offset).line,
+            offset,
+            length,
+            kind,
+            source,
+            alt,
+          },
+          end,
+          structure,
+          content,
+        };
+        graphics.push(graphic);
+        return graphic;
+      };
+
+      switch (command) {
+        case '\\verb': {
+          const delimiter = text[commandEnd] === '*' ? commandEnd + 1 : commandEnd;
+          const end = text.indexOf(text[delimiter] ?? '', delimiter + 1);
+          if (end >= 0 && !text.slice(delimiter, end).includes('\n')) commands.lastIndex = end + 1;
+          break;
+        }
+        case '\\begin':
+        case '\\end': {
+          const environment = groupedValue(text, start);
+          if (!environment) break;
+          commands.lastIndex = environment.end;
+          const name = environment.value.trim();
+          if (name === 'figure' || name === 'figure*') description = undefined;
+          if (name !== 'tikzpicture') break;
+          const options = groupedValue(text, nextArgument(text, environment.end), '[');
+          const end = options?.end ?? environment.end;
+          commands.lastIndex = end;
+          if (command === '\\begin') {
+            if (pictureDepth++ === 0) {
+              picture = record('tikzpicture', Infinity, name, null, end - offset);
+            }
+          } else if (pictureDepth > 0 && --pictureDepth === 0 && picture) {
+            picture.end = end;
+          }
+          break;
+        }
+        case '\\tikz': {
+          const end = tikzCommandEnd(text, start);
+          if (end === undefined) break;
+          commands.lastIndex = end;
+          if (pictureDepth === 0)
+            record('tikzpicture', end, 'tikzpicture', null, commandEnd - offset);
+          break;
+        }
+        case '\\includegraphics': {
+          const optionStart = text[start] === '*' ? nextArgument(text, start + 1) : start;
+          const options = groupedValue(text, optionStart, '[');
+          const argument = groupedValue(text, nextArgument(text, options?.end ?? optionStart));
+          if (!argument) break;
+          commands.lastIndex = argument.end;
+          if (pictureDepth > 0) break;
+          const ownDescription = description;
+          description = undefined;
+          const source = argument.value.trim();
+          if (!source || /[\\$#]/.test(source)) break;
+          const keys = sourceKeys(options?.value ?? '');
+          if (keys.has('artifact') && keys.get('artifact') !== 'false') break;
+          const fallback =
+            ownDescription && offset - ownDescription.offset <= 800 ? ownDescription.alt : null;
+          record(
+            'includegraphics',
+            argument.end,
+            source,
+            cleanAlt(keys.get('alt') ?? keys.get('alttext')) ?? fallback,
+          );
+          break;
+        }
+        case '\\tagstructbegin':
+        case '\\tagmcbegin': {
+          const argument = groupedValue(text, start);
+          if (!argument) break;
+          commands.lastIndex = argument.end;
+          const keys = sourceKeys(argument.value);
+          const kind = keys.get('tag')?.trim();
+          if (command === '\\tagstructbegin') {
+            structures.push({
+              kind,
+              alt: cleanAlt(keys.get('alt') ?? keys.get('alttext')),
+              used: false,
+            });
+          } else {
+            const artifact = keys.has('artifact') && keys.get('artifact') !== 'false';
+            contents.push({ kind: artifact ? 'artifact' : kind, structure });
+          }
+          break;
+        }
+        case '\\tagstructend':
+          if (structure) {
+            structure.end = offset;
+            structures.pop();
+          }
+          break;
+        case '\\tagmcend':
+          if (content) {
+            content.end = offset;
+            contents.pop();
+          }
+          break;
+        case '\\Description':
+        case '\\alttext': {
+          const argument = groupedValue(text, start);
+          if (!argument) break;
+          commands.lastIndex = argument.end;
+          if (pictureDepth === 0) description = { alt: cleanAlt(argument.value), offset };
+          break;
+        }
+      }
+    }
+
+    for (const { figure, end, structure, content } of graphics) {
+      if (content?.end !== undefined && content.end >= end) {
+        if (content.kind === 'artifact') continue;
+        if (
+          content.kind === 'Figure' &&
+          content.structure === structure &&
+          structure?.kind === 'Figure' &&
+          structure.end !== undefined &&
+          structure.end > content.end &&
+          !structure.used
+        ) {
+          figure.alt ??= structure.alt;
+          structure.used = true;
+        }
+      }
+      figures.push(figure);
+    }
+  }
+  return figures;
+}
+
 /** Lint every supported LaTeX and BibTeX file without running external tools. */
 export function lintLatex(files: LintFile[], options: LintOptions = {}): LintIssue[] {
   const issues: LintIssue[] = [];
@@ -537,30 +797,34 @@ export function lintLatex(files: LintFile[], options: LintOptions = {}): LintIss
             'warning',
           ),
         );
-      if (options.accessibility) {
-        const directive = graphic[0];
-        const at = graphic.index ?? 0;
-        const previous = text.slice(Math.max(0, at - 800), at);
-        const latestDescription = Math.max(
-          previous.lastIndexOf('\\Description'),
-          previous.lastIndexOf('\\alttext'),
+    }
+    if (options.accessibility) {
+      for (const figure of figureAlternatives([{ path: file.path, text }])) {
+        if (figure.alt) continue;
+        issues.push(
+          figure.kind === 'tikzpicture'
+            ? issue(
+                file.path,
+                text,
+                figure.offset,
+                figure.length,
+                'missing-alt-text',
+                'Inline TikZ diagram has no recognized alt text in the source. ' +
+                  'Put the diagram inside \\tagstructbegin{tag=Figure,alt={…}} and ' +
+                  '\\tagmcbegin{tag=Figure}, followed by \\tagmcend and \\tagstructend. ' +
+                  'Mark purely decorative diagrams as artifacts.',
+                'warning',
+              )
+            : issue(
+                file.path,
+                text,
+                figure.offset,
+                figure.length,
+                'missing-alt-text',
+                `Figure “${figure.source}” has no alt text. Add alt={…} or a \\Description before it.`,
+                'warning',
+              ),
         );
-        const latestGraphic = previous.lastIndexOf('\\includegraphics');
-        const hasAlt =
-          /\balt\s*=\s*\{/.test(directive) ||
-          (latestDescription >= 0 && latestDescription > latestGraphic);
-        if (!hasAlt)
-          issues.push(
-            issue(
-              file.path,
-              text,
-              graphic.index ?? 0,
-              graphic[0].length,
-              'missing-alt-text',
-              `Figure “${raw}” has no alt text. Add alt={…} or a \\Description before it.`,
-              'warning',
-            ),
-          );
       }
     }
     for (const include of masked.matchAll(/\\(?:input|include)\s*\{([^{}]+)\}/g)) {

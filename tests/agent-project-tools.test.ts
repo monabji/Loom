@@ -12,6 +12,7 @@ it('runs authenticated file organization through a saved checkpoint and preserve
   const dir = await mkdtemp(join(tmpdir(), 'loom-paper-tools-'));
   const root = join(dir, 'paper');
   await mkdir(root);
+  await mkdir(join(root, 'Images'));
   await writeFile(
     join(root, 'main.tex'),
     '\\documentclass{article}\n\\begin{document}Synthetic.\\end{document}\n',
@@ -56,6 +57,28 @@ it('runs authenticated file organization through a saved checkpoint and preserve
     active = true;
     const list = JSON.parse((await call('paper_files')).content[0].text);
     expect(list.mainDocument).toBe('main.tex');
+    expect(list.suggestedFolders.figures).toBe('Images');
+    for (const [path, text, destination] of [
+      ['protocol.tex', '\\section{Protocol}', 'sections/protocol.tex'],
+      ['workflow.tex', '\\begin{tikzpicture}\\end{tikzpicture}', 'Images/workflow.tex'],
+      ['scores.tex', '\\begin{tabular}{c}1\\end{tabular}', 'tables/scores.tex'],
+      ['sources.bib', '% References', 'references/sources.bib'],
+      ['values.csv', 'score', 'data/values.csv'],
+      ['analysis.py', '# Analysis', 'scripts/analysis.py'],
+      ['outline.md', '# Outline', 'notes/outline.md'],
+      ['abstract.tex', 'Abstract', 'abstract.tex'],
+    ]) {
+      const result = await call('paper_create_file', {
+        path,
+        text,
+        exactPath: path === 'abstract.tex',
+      });
+      expect(JSON.parse(result.content[0].text).createdPath).toBe(destination);
+      expect(await readFile(join(root, destination), 'utf8')).toBe(text);
+    }
+    expect(
+      (await call('paper_create_file', { path: 'protocol.tex', text: 'Overwrite' })).isError,
+    ).toBe(true);
     const created = await call('paper_create_file', {
       path: 'sections/methods.tex',
       text: '\\section{Methods}\nSynthetic methods.\n',

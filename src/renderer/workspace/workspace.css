@@ -1194,6 +1194,12 @@ kbd {
   width: auto;
   padding-left: 8px;
 }
+.folder-count {
+  margin-left: auto;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
 .folder-row {
   font-weight: 500;
 }
@@ -2046,8 +2052,11 @@ kbd {
 }
 .pdf-source-marker {
   position: absolute;
-  inset-inline: 0;
-  height: 2px;
+  inset-inline-start: 0;
+  width: 4px;
+  height: 14px;
+  transform: translateY(-50%);
+  border-radius: 0 3px 3px 0;
   background: var(--focus);
   pointer-events: none;
 }
@@ -3810,4 +3819,38 @@ dialog.modal-wide {
 }
 .settings-section input {
   accent-color: var(--focus);
+}
+
+.flow-editor {
+  display: grid;
+  gap: 12px;
+}
+.flow-editor .flow-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+}
+.flow-editor .flow-step + .flow-step {
+  margin-top: 10px;
+}
+.flow-editor .flow-step + .flow-step::before {
+  content: '↓';
+  position: absolute;
+  top: -22px;
+  left: 30%;
+  color: var(--text-muted);
+}
+.flow-editor input {
+  min-width: 0;
+  flex: 1;
+  padding: 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text-primary);
+  background: var(--surface-editor);
+}
+.flow-editor label {
+  display: grid;
+  gap: 6px;
 }

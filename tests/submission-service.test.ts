@@ -195,6 +195,7 @@ describe('SubmissionService', () => {
     expect(check('main-document')?.status).toBe('pass');
     expect(check('bibliography')?.status).toBe('pass');
     expect(check('figures')?.status).toBe('pass');
+    expect(check('inline-figures')?.status).toBe('pass');
     expect(report.sourceBytes).toBeGreaterThan(0);
     expect(report.bblAvailable).toBe(true);
     expect(report.figures).toBe(1);
@@ -289,7 +290,7 @@ describe('SubmissionService', () => {
     expect(report.checks.find((entry) => entry.id === 'bibliography')?.status).toBe('pass');
   }, 30_000);
 
-  it('checks accessibility metadata, tagging and alt text for a LuaLaTeX build', async () => {
+  it('reports accessibility metadata, requested tagging and source alt text for a LuaLaTeX build', async () => {
     const h = await harness();
     const { id } = await h.open({ accessible: true });
     await build(h, id, { engine: 'lualatex' });
@@ -310,6 +311,56 @@ describe('SubmissionService', () => {
     expect(report.veraPdf).toEqual(expect.objectContaining({ available: true, passed: true }));
     expect(report.pages).toBe(1);
   }, 30_000);
+
+  it.each([
+    { withAlt: false, preflightStatus: 'warn', accessibilityStatus: 'fail' },
+    { withAlt: true, preflightStatus: 'pass', accessibilityStatus: 'pass' },
+  ])(
+    'reports nested inline TikZ from a captured section when alt text is present: $withAlt',
+    async ({ withAlt, preflightStatus, accessibilityStatus }) => {
+      const h = await harness();
+      const { id, root } = await h.open({ accessible: true });
+      const nested = String.raw`\begin{tikzpicture}\node {\tikz{\draw (0,0)--(1,0);}};\end{tikzpicture}`;
+      const openFigure = withAlt
+        ? String.raw`\tagstructbegin{tag=Figure,alt={A {nested} diagram, with a horizontal edge}}\tagmcbegin{tag=Figure}`
+        : String.raw`\tagstructbegin{tag=Figure,alt={A {nested} diagram, with a horizontal edge}}\tagmcbegin{tag=P}`;
+      await writeFile(
+        join(root, 'sections', 'intro.tex'),
+        [
+          introSource.trimEnd(),
+          openFigure,
+          nested,
+          String.raw`\tagmcend\tagstructend`,
+          String.raw`\tagmcbegin{artifact}${nested}\tagmcend`,
+        ].join('\n'),
+      );
+      await h.projects.refresh();
+      const state = await build(h, id, { engine: 'lualatex' });
+
+      const preflight = await h.submission.report(id, state.successful!.id);
+      expect(preflight.figures).toBe(1);
+      expect(preflight.checks.find((entry) => entry.id === 'figures')?.status).toBe('pass');
+      expect(preflight.checks.find((entry) => entry.id === 'inline-figures')).toMatchObject({
+        status: preflightStatus,
+        detail: expect.stringContaining(
+          withAlt ? '1 inline TikZ diagram(s)' : '1 of 1 inline TikZ',
+        ),
+      });
+
+      const accessibility = await h.submission.accessibility(id, state.successful!.id);
+      expect(accessibility.checks.find((entry) => entry.id === 'alt-text')).toMatchObject({
+        status: accessibilityStatus,
+        detail: expect.stringContaining('in the source'),
+      });
+      expect(accessibility.figures).toHaveLength(2);
+      expect(accessibility.figures).toContainEqual({
+        path: 'sections/intro.tex',
+        line: 4,
+        alt: withAlt ? 'A {nested} diagram, with a horizontal edge' : null,
+      });
+    },
+    30_000,
+  );
 
   it('exports a fallback manifest without a build and rejects a missing main document', async () => {
     const h = await harness();

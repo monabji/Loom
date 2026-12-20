@@ -13,7 +13,12 @@ import type {
 import { buildManifestSchema } from '../../contracts/manuscript';
 import type { BuildService } from '../latex/builds';
 import type { ProjectService } from '../project/projects';
-import { citationCount, lintLatex, type LintFile } from '../../domain/latexLint';
+import {
+  citationCount,
+  figureAlternatives,
+  lintLatex,
+  type LintFile,
+} from '../../domain/latexLint';
 import { referenceSummary } from '../../domain/referencesQuality';
 import { resolveRecipe } from '../../domain/recipes';
 import { isSensitivePath } from '../../domain/sensitive';
@@ -175,6 +180,10 @@ export class SubmissionService {
     const missingFigures = lint.filter((issue) => issue.rule === 'missing-figure');
     const missingInputs = lint.filter((issue) => issue.rule === 'missing-input');
     const missingBibliography = lint.filter((issue) => issue.rule === 'missing-bibliography');
+    const inlineDiagrams = figureAlternatives(files).filter(
+      (figure) => figure.kind === 'tikzpicture',
+    );
+    const missingInlineAlt = inlineDiagrams.filter((figure) => !figure.alt);
     const bbl = captured.included.includes(
       posix.join(posix.dirname(captured.root), basename(captured.root, '.tex') + '.bbl'),
     );
@@ -230,6 +239,18 @@ export class SubmissionService {
             .slice(0, 5)
             .join(' ')
         : 'Every literal \\includegraphics path resolves inside the archive.',
+    );
+    add(
+      'inline-figures',
+      'Inline TikZ alt text in source',
+      missingInlineAlt.length ? 'warn' : 'pass',
+      inlineDiagrams.length
+        ? missingInlineAlt.length
+          ? `${missingInlineAlt.length} of ${inlineDiagrams.length} inline TikZ diagram(s) lack recognized alt text in the source. ` +
+            'Wrap each diagram in \\tagstructbegin{tag=Figure,alt={…}} … ' +
+            '\\tagmcbegin{tag=Figure} … \\tagmcend \\tagstructend, or mark purely decorative diagrams as artifacts.'
+          : `${inlineDiagrams.length} inline TikZ diagram(s) have recognized alt text in the source.`
+        : 'No non-decorative inline TikZ diagrams were found in the source.',
     );
     add(
       'inputs',
@@ -417,28 +438,12 @@ export class SubmissionService {
     } catch {
       /* Keep the manifest engine. */
     }
-    const lint = lintLatex(files, { root: captured.root, accessibility: true });
     const rootText = files.find((file) => file.path === captured.root)?.text ?? '';
-    const altFigures: Array<{ path: string; line: number; alt: string | null; source: string }> =
-      [];
-    for (const file of files) {
-      const masked = file.text.replace(/(?<!\\)%[^\n]*/g, (comment) => ' '.repeat(comment.length));
-      for (const match of masked.matchAll(/\\includegraphics(?:\[([^\]]*)\])?\s*\{([^{}]+)\}/g)) {
-        const options = match[1] ?? '';
-        const source = match[2]!.trim();
-        const alt = /\balt\s*=\s*\{([^{}]*)\}/.exec(options)?.[1]?.trim() ?? null;
-        altFigures.push({
-          path: file.path,
-          line: masked.slice(0, match.index ?? 0).split('\n').length,
-          alt,
-          source,
-        });
-      }
-    }
+    const altFigures = figureAlternatives(files);
     const figures = altFigures.map((figure) => ({
       path: figure.path,
       line: figure.line,
-      alt: figure.alt,
+      alt: figure.alt ? figure.alt.slice(0, 500) : null,
     }));
     const checks: SubmissionCheck[] = [];
     const add = (id: string, label: string, status: SubmissionCheck['status'], detail: string) =>
@@ -485,10 +490,10 @@ export class SubmissionService {
     );
     add(
       'tagging',
-      'Tagging is enabled',
+      'PDF tagging requested in source',
       /tagging\s*=\s*(?:on|true)\b/i.test(metadata) ? 'pass' : 'fail',
       /tagging\s*=\s*(?:on|true)\b/i.test(metadata)
-        ? 'Tagging is enabled.'
+        ? 'The source requests PDF tagging via \\DocumentMetadata.'
         : 'Add tagging=on to \\DocumentMetadata.',
     );
     add(
@@ -501,13 +506,13 @@ export class SubmissionService {
     );
     add(
       'alt-text',
-      'Every figure has alt text',
+      'Figure alt text in source',
       altFigures.length && altFigures.some((figure) => !figure.alt) ? 'fail' : 'pass',
       altFigures.length
         ? altFigures.some((figure) => !figure.alt)
-          ? `${altFigures.filter((figure) => !figure.alt).length} figure(s) have no alt text.`
-          : `${altFigures.length} figure(s) have alt text.`
-        : 'No figures are included.',
+          ? `${altFigures.filter((figure) => !figure.alt).length} figure(s) lack recognized alt text in the source.`
+          : `${altFigures.length} figure(s) have recognized alt text in the source.`
+        : 'No non-decorative figures were found in the source.',
     );
     add(
       'title',
@@ -554,7 +559,7 @@ export class SubmissionService {
             available: false,
             passed: false,
             message:
-              'veraPDF is not installed. The structural checks above still run; install veraPDF for a formal PDF/UA-2 validation.',
+              'veraPDF is not installed. The source checks above still run; install veraPDF for a formal PDF/UA-2 validation.',
           };
           add(
             'verapdf',

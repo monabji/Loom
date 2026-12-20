@@ -19,7 +19,7 @@ import { boundedOutput, detectTools, runTool, latexEnvironment, type Tool } from
 import { compilerDiagnostics, mappedPath } from './diagnostics';
 import { hasUnreviewedSource } from '../../domain/projectState';
 import { isSensitivePath } from '../../domain/sensitive';
-import { resolveRecipe } from '../../domain/recipes';
+import { bibliographySource, resolveRecipe } from '../../domain/recipes';
 import { APP_VERSION } from '../../version';
 
 export type BuildInput = Awaited<ReturnType<ProjectService['buildContext']>>;
@@ -309,11 +309,12 @@ export class BuildService {
       if (input.settings) record.settings = { ...input.settings };
       const selectedRoot =
         input.files.find((f) => f.id === input.snapshot.rootId)?.path ?? record.root;
+      const files = input.files
+        .filter((file) => file.text !== null && file.diskKind === 'text')
+        .map((file) => ({ path: file.path, text: file.text! }));
       const recipe = resolveRecipe({
         root: selectedRoot,
-        files: input.files
-          .filter((file) => file.text !== null && file.diskKind === 'text')
-          .map((file) => ({ path: file.path, text: file.text! })),
+        files,
         settings: {
           engine: record.settings.engine,
           bibliography: record.settings.bibliography,
@@ -323,8 +324,7 @@ export class BuildService {
       record.root = recipe.root;
       session.state.recipe = recipe;
       const required = ['latexmk', recipe.engine];
-      // Bibliography detection must ignore commented-out commands.
-      const text = input.files.map((f) => (f.text ?? '').replace(/(?<!\\)%[^\n]*/g, '')).join('\n');
+      const text = bibliographySource(recipe.root, files);
       const biber =
         recipe.bibliography === 'biber' ||
         (recipe.bibliography === 'auto' &&

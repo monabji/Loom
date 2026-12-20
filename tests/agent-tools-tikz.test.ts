@@ -111,7 +111,10 @@ it.skipIf(process.env.LOOM_AGENT_INFERENCE !== '1')(
         });
       });
       const model = state.models.find(
-        (m) => m.providerId === 'opencode' && m.id === 'big-pickle' && m.tools,
+        (m) =>
+          m.providerId === 'opencode' &&
+          m.id === (process.env.LOOM_OPENCODE_MODEL ?? 'big-pickle') &&
+          m.tools,
       );
       expect(model).toBeTruthy();
       state = await agents.command({
@@ -133,13 +136,19 @@ it.skipIf(process.env.LOOM_AGENT_INFERENCE !== '1')(
       });
       const until = Date.now() + 120_000;
       while (state.running && Date.now() < until) {
-        for (const p of state.permissions)
+        expect(state.permissions.map((p) => p.action)).toEqual([]);
+        // This headless paper has no unsaved editor buffers. Acknowledge the same
+        // save handshake the desktop performs before project tool operations.
+        if (state.saveRequest) {
+          await projects.run(() => projects.refresh());
           await agents.command({
-            type: 'permission',
+            type: 'save-result',
             projectId: id,
-            requestId: p.id,
-            reply: 'once',
+            requestId: state.saveRequest.id,
+            saved: true,
+            revision: projects.snapshot().sourceRevision,
           });
+        }
         await new Promise((resolve) => setTimeout(resolve, 500));
         state = await agents.command({ type: 'status', projectId: id });
       }

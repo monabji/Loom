@@ -442,6 +442,200 @@ describe('lintLatex accessibility', () => {
     expect(altIssues([withAlt, figure])).toHaveLength(0);
     expect(altIssues([withDescription, figure])).toHaveLength(0);
   });
+
+  it('flags an inline tikzpicture without alt text, once per diagram', () => {
+    const files = [
+      {
+        path: 'main.tex',
+        text: document(
+          '\\begin{figure}\n' +
+            '\\begin{tikzpicture}\n' +
+            '\\begin{axis}[axis equal]\n' +
+            '\\addplot coordinates {(0,0) (1,1)};\n' +
+            '\\end{axis}\n' +
+            '\\end{tikzpicture}\n' +
+            '\\caption{A triangle}\n' +
+            '\\end{figure}',
+        ),
+      },
+    ];
+
+    expect(lintLatex(files).some((issue) => issue.rule === 'missing-alt-text')).toBe(false);
+
+    // The pgfplots axis is part of the same diagram and the caption is not
+    // alt text, so there is exactly one finding for the tikzpicture.
+    const missingAlt = altIssues(files);
+    expect(missingAlt).toHaveLength(1);
+    expect(missingAlt[0]).toMatchObject({ line: 4, severity: 'warning' });
+    expect(missingAlt[0]!.message).toContain('Inline TikZ diagram');
+    expect(missingAlt[0]!.message).toContain('\\tagstructbegin{tag=Figure,alt={');
+    expect(missingAlt[0]!.message).toContain('\\tagmcbegin{tag=Figure}');
+    expect(missingAlt[0]).not.toHaveProperty('suggestion');
+  });
+
+  it('accepts a tikzpicture wrapped in a Figure structure with alt text', () => {
+    const files = [
+      {
+        path: 'main.tex',
+        text: document(
+          '\\tagstructbegin{tag=Figure,alt={A triangle with a labelled base}}\n' +
+            '\\tagmcbegin{tag=Figure}\n' +
+            '\\begin{tikzpicture}\\draw (0,0) -- (1,1) -- (2,0) -- cycle;\\end{tikzpicture}\n' +
+            '\\tagmcend\n' +
+            '\\tagstructend',
+        ),
+      },
+    ];
+
+    expect(altIssues(files)).toHaveLength(0);
+  });
+
+  it('does not treat a caption, a tikzpicture alt option or a Description as TikZ alt text', () => {
+    const variants = [
+      '\\begin{tikzpicture}[alt={A triangle}]\\draw (0,0)--(1,1);\\end{tikzpicture}',
+      '\\Description{A triangle with a labelled base}\n\\begin{tikzpicture}\\draw (0,0)--(1,1);\\end{tikzpicture}',
+      '\\begin{figure}\\begin{tikzpicture}\\draw (0,0)--(1,1);\\end{tikzpicture}\\caption{A triangle}\\end{figure}',
+      '\\tagstructbegin{tag=Figure,alt={}}\\tagmcbegin{tag=Figure}\\begin{tikzpicture}\\draw (0,0)--(1,1);\\end{tikzpicture}\\tagmcend\\tagstructend',
+    ];
+    for (const variant of variants)
+      expect(altIssues([{ path: 'main.tex', text: document(variant) }])).toHaveLength(1);
+  });
+
+  it('does not reuse one wrapper alt text for the next diagram', () => {
+    const wrapped =
+      '\\tagstructbegin{tag=Figure,alt={A triangle}}\n' +
+      '\\tagmcbegin{tag=Figure}\n' +
+      '\\begin{tikzpicture}\\draw (0,0)--(1,1);\\end{tikzpicture}\n' +
+      '\\tagmcend\n' +
+      '\\tagstructend';
+    // The nested \tikz inside the node is part of the second diagram, so
+    // the bare second diagram is the only finding.
+    const second =
+      wrapped + '\n\\begin{tikzpicture}\\node {\\tikz \\draw (0,0)--(1,1);};\\end{tikzpicture}';
+    const missingAlt = altIssues([{ path: 'main.tex', text: document(second) }]);
+    expect(missingAlt).toHaveLength(1);
+    expect(missingAlt[0]).toMatchObject({ line: 8 });
+
+    const afterWrapper = [
+      { path: 'main.tex', text: document(wrapped + '\n\\includegraphics{figures/plot.pdf}') },
+      figure,
+    ];
+    const missingPlotAlt = altIssues(afterWrapper);
+    expect(missingPlotAlt).toHaveLength(1);
+    expect(missingPlotAlt[0]!.message).toContain('figures/plot.pdf');
+  });
+
+  it('accepts artifact decoration, flags the \\tikz shorthand once, and ignores \\tikzset', () => {
+    const decorative = {
+      path: 'main.tex',
+      text: document(
+        '\\tagmcbegin{tag=artifact}\\begin{tikzpicture}\\draw (0,0)--(1,0);\\end{tikzpicture}\\tagmcend',
+      ),
+    };
+    expect(altIssues([decorative])).toHaveLength(0);
+
+    const decorativePlot = {
+      path: 'main.tex',
+      text: document('\\includegraphics[artifact]{figures/plot.pdf}'),
+    };
+    expect(altIssues([decorativePlot, figure])).toHaveLength(0);
+
+    const shorthand = {
+      path: 'main.tex',
+      text: document('\\tikzset{>=latex}\nBefore \\tikz \\draw (0,0)--(1,1); after'),
+    };
+    const missingAlt = altIssues([shorthand]);
+    expect(missingAlt).toHaveLength(1);
+    expect(missingAlt[0]).toMatchObject({ line: 4 });
+  });
+
+  it('ignores commented-out and verbatim TikZ examples', () => {
+    const commented = {
+      path: 'main.tex',
+      text: document('% \\begin{tikzpicture}\\draw (0,0)--(1,1);\\end{tikzpicture}'),
+    };
+    const verbatim = {
+      path: 'main.tex',
+      text: document('\\begin{verbatim}\n\\begin{tikzpicture}\n\\end{verbatim}'),
+    };
+    expect(altIssues([commented])).toHaveLength(0);
+    expect(altIssues([verbatim])).toHaveLength(0);
+  });
+
+  it('requires matching Figure structure and marked content around the whole diagram', () => {
+    const diagram = String.raw`\begin{tikzpicture}\draw (0,0)--(1,1);\end{tikzpicture}`;
+    const variants = [
+      String.raw`\tagstructbegin{tag=Figure,alt={A triangle}}${diagram}\tagstructend`,
+      String.raw`\tagstructbegin{tag=P,alt={A triangle}}\tagmcbegin{tag=Figure}${diagram}\tagmcend\tagstructend`,
+      String.raw`\tagstructbegin{tag=Figure,actualtext={alt=Fake}}\tagmcbegin{tag=Figure}${diagram}\tagmcend\tagstructend`,
+      String.raw`\tagstructbegin{tag=Figure,alt={A triangle}}\tagmcbegin{tag=P}${diagram}\tagmcend\tagstructend`,
+      String.raw`\tagstructbegin{tag=Figure,alt={A triangle}}\tagmcbegin{tag=Figure}${diagram}\tagstructend`,
+      String.raw`\tagstructbegin{tag=Figure,alt={A triangle}}\tagmcbegin{tag=Figure}\tagmcend${diagram}\tagstructend`,
+      String.raw`\tagmcbegin{tag=P,label=artifact}${diagram}\tagmcend`,
+      String.raw`\tagmcbegin{artifact}\begin{tikzpicture}\tagmcend\end{tikzpicture}`,
+    ];
+    for (const variant of variants)
+      expect(altIssues([{ path: 'main.tex', text: document(variant) }])).toHaveLength(1);
+  });
+
+  it('keeps artifact marking active after nested marked content ends', () => {
+    const text = document(String.raw`
+\tagmcbegin{artifact}
+\tagmcbegin{tag=Span}Decoration\tagmcend
+\tikz{\draw (0,0)--(1,1);}
+\tagmcend
+\tikz{\draw (0,0)--(1,1);}
+`);
+    expect(altIssues([{ path: 'main.tex', text }]).map((finding) => finding.line)).toEqual([8]);
+  });
+
+  it('keeps nested pictures and graphics within the outer diagram', () => {
+    const text = document(String.raw`
+\tikz[baseline]{\node {\begin{tikzpicture}\node {\tikz{\draw (0,0)--(1,1);}};\end{tikzpicture}};}
+\begin{tikzpicture}
+  \begin{tikzpicture}\node {\includegraphics{figures/plot.pdf}};\end{tikzpicture}
+  \node {\tikz \draw (0,0)--(1,1);};
+\end{tikzpicture}
+\includegraphics{figures/plot.pdf}`);
+    const findings = altIssues([{ path: 'main.tex', text }, figure]);
+    expect(findings.map((finding) => finding.line)).toEqual([4, 5, 9]);
+  });
+
+  it('ignores inline verbatim and escaped control sequences', () => {
+    const text = document(String.raw`
+\verb|\tikz{\draw (0,0)--(1,1);}|
+\\begin{tikzpicture}
+\\tikz{\draw (0,0)--(1,1);}
+`);
+    expect(altIssues([{ path: 'main.tex', text }])).toHaveLength(0);
+  });
+
+  it('does not interpret option values as artifact or alt keys', () => {
+    const text = document(String.raw`
+\includegraphics[alt={The artifact in panel [A], with {labels}}]{figures/plot.pdf}
+\includegraphics[title={alt=Fake, artifact}]{figures/plot.pdf}
+\includegraphics[artifact=false]{figures/plot.pdf}
+`);
+    expect(altIssues([{ path: 'main.tex', text }, figure]).map((finding) => finding.line)).toEqual([
+      5, 6,
+    ]);
+  });
+
+  it('counts an included graphic and a TikZ diagram once each', () => {
+    const files = [
+      {
+        path: 'main.tex',
+        text: document(
+          '\\includegraphics[alt={A plot}]{figures/plot.pdf}\n' +
+            '\\begin{tikzpicture}\\draw (0,0)--(1,1);\\end{tikzpicture}',
+        ),
+      },
+      figure,
+    ];
+    const missingAlt = altIssues(files);
+    expect(missingAlt).toHaveLength(1);
+    expect(missingAlt[0]!.message).toContain('Inline TikZ diagram');
+  });
 });
 
 describe('reference quality helpers', () => {

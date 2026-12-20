@@ -436,6 +436,10 @@ test('sidebar footer, folder navigation and row focus remain stable with many fi
   const sidebar = page.getByRole('complementary', { name: 'Project sidebar' });
   const folderButton = sidebar.getByRole('button', { name: 'Folder sections', exact: true });
   await expect(folderButton).toBeVisible();
+  await expect(folderButton.locator('.folder-count')).toHaveText('80');
+  await expect(sidebar.locator('.file-tree > li').first().locator('.file-name').first()).toHaveText(
+    'main.tex',
+  );
   await folderButton.click();
   await expect(folderButton).toHaveAttribute('aria-expanded', 'false');
   await page.evaluate(() => window.loom!.project({ type: 'refresh' }));

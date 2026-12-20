@@ -30,6 +30,7 @@ type FileOperation = { type: 'rename' | 'delete'; id: string; path: string };
 export function ProjectPanel(props: {
   workspace: ProjectWorkspace;
   chats?: JSX.Element;
+  agentWorking?: boolean;
   onNewChat?: () => void;
   onUpload?: () => void;
   onAttach?: (path: string) => void;
@@ -92,9 +93,11 @@ export function ProjectPanel(props: {
   const folders = createMemo(() => w.project()?.folders ?? [], [], {
     equals: (a, b) => a.length === b.length && a.every((v, i) => v === b[i]),
   });
+  const mainId = createMemo(() => w.project()?.rootId);
   const entries = createMemo(() => {
     treeKey();
     const map = untrack(files);
+    const main = 'file:' + mainId();
     const result = new Map<string, Set<string>>();
     const add = (directory: string, key: string) => {
       if (!result.has(directory)) result.set(directory, new Set());
@@ -119,6 +122,7 @@ export function ProjectPanel(props: {
       [...result].map(([directory, keys]) => [
         directory,
         [...keys].sort((a, b) => {
+          if (a === main || b === main) return a === main ? -1 : 1;
           if (a.startsWith('folder:') !== b.startsWith('folder:'))
             return a.startsWith('folder:') ? -1 : 1;
           const label = (key: string) =>
@@ -128,7 +132,36 @@ export function ProjectPanel(props: {
       ]),
     );
   });
+  const fileCounts = createMemo(() => {
+    treeKey();
+    const counts = new Map<string, number>();
+    for (const file of untrack(files).values()) {
+      if (file.deleted) continue;
+      for (let i = file.path.indexOf('/'); i >= 0; i = file.path.indexOf('/', i + 1)) {
+        const folder = file.path.slice(0, i);
+        counts.set(folder, (counts.get(folder) ?? 0) + 1);
+      }
+    }
+    return counts;
+  });
   const activePath = createMemo(() => files().get(w.active())?.path);
+  let previousProject: string | undefined;
+  let knownFolders = new Set<string>();
+  createEffect(() => {
+    const id = projectId();
+    const current = folders();
+    if (previousProject !== id) {
+      previousProject = id;
+      setCollapsed(new Set<string>());
+    } else if (untrack(() => props.agentWorking)) {
+      const active = untrack(activePath);
+      const added = current.filter(
+        (folder) => !knownFolders.has(folder) && !active?.startsWith(folder + '/'),
+      );
+      if (added.length) setCollapsed((old) => new Set([...old, ...added]));
+    }
+    knownFolders = new Set(current);
+  });
   createEffect(() => {
     const value = activePath();
     if (!value) return;
@@ -345,6 +378,7 @@ export function ProjectPanel(props: {
                     <div class="folder-entry">
                       <button
                         class="folder-row"
+                        title={directory}
                         id={formId + '-' + directory}
                         aria-label={`Folder ${directory}`}
                         aria-expanded={!collapsed().has(directory)}
@@ -364,6 +398,9 @@ export function ProjectPanel(props: {
                         </span>
                         <Icon name="folder" size={17} />
                         <span class="file-name">{directory.split('/').pop()}</span>
+                        <span class="folder-count" aria-hidden="true">
+                          {fileCounts().get(directory) ?? 0}
+                        </span>
                       </button>
                       <IconButton
                         label={`New file in ${directory}`}

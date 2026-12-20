@@ -26,6 +26,7 @@ import { BuildFeedback } from '../latex/BuildFeedback';
 import { pdfIssue, pdfProgress, pdfStatus } from '../latex/presentation';
 import type { ProjectChoice } from '../../contracts/project';
 import { createProjectWorkspace } from '../editor/documents';
+import { FlowEditor } from '../editor/FlowEditor';
 import { SourceEditor, type DocumentStats } from '../editor/SourceEditor';
 import { ProjectPanel } from '../editor/ProjectPanel';
 import {
@@ -61,6 +62,7 @@ declare global {
 type Dialog =
   | 'files'
   | 'projects'
+  | 'flow'
   | 'tools'
   | 'settings'
   | 'shortcuts'
@@ -483,10 +485,14 @@ export function Workspace() {
     const turn = agent
       .state()
       ?.turns.find(
-        (t) => t.resultRevision === revision && t.changes.some((c) => c.review === 'pending'),
+        (t) =>
+          t.resultRevision === revision &&
+          t.changes.some((c) => c.review === 'pending' || c.review === 'auto-kept'),
       );
     if (!turn) return;
-    const locations = changeLocations(turn.changes.filter((c) => c.review === 'pending'));
+    const locations = changeLocations(
+      turn.changes.filter((c) => c.review === 'pending' || c.review === 'auto-kept'),
+    );
     if (!locations.length) return;
     return async () => {
       showPdf();
@@ -938,6 +944,14 @@ export function Workspace() {
         run: () => {
           setAppearanceOpen(true);
         },
+      },
+      {
+        id: 'flow-diagram',
+        label: 'Create or edit a TikZ flow diagram',
+        group: 'Workspace',
+        icon: 'tools',
+        disabled: !projects.project(),
+        run: () => setDialog('flow'),
       },
       {
         id: 'scientific-tools',
@@ -1426,6 +1440,7 @@ export function Workspace() {
             </Show>
             <Show when={projects.project()}>
               <ProjectPanel
+                agentWorking={assistantWorking()}
                 onAttach={attachProjectFile}
                 latex={latex}
                 workspace={projects}
@@ -2422,6 +2437,11 @@ export function Workspace() {
             <For
               each={
                 [
+                  [
+                    'sample-multi-file-bibliography',
+                    'Multi-file paper with bibliography',
+                    'Edit sections and citations, then build with Biber',
+                  ],
                   ['sample-biber', 'Paper with references', 'A bibliography using Biber'],
                   ['sample-bibtex', 'Another reference format', 'A bibliography using BibTeX'],
                   [
@@ -2495,6 +2515,7 @@ export function Workspace() {
         <Show when={dialog() === 'files' && projects.project()}>
           <div class="file-navigation">
             <ProjectPanel
+              agentWorking={assistantWorking()}
               onAttach={attachProjectFile}
               latex={latex}
               workspace={projects}
@@ -2528,19 +2549,21 @@ export function Workspace() {
       </Modal>
       <Modal
         title={
-          dialog() === 'tools'
-            ? 'Scientific tools'
-            : dialog() === 'settings'
-              ? 'Workspace settings'
-              : dialog() === 'updates'
-                ? 'Updates'
-                : dialog() === 'about'
-                  ? 'About Loom'
-                  : dialog() === 'service'
-                    ? 'Desktop service'
-                    : dialog() === 'shortcuts'
-                      ? 'Keyboard shortcuts'
-                      : availability().title
+          dialog() === 'flow'
+            ? 'Flow diagram'
+            : dialog() === 'tools'
+              ? 'Scientific tools'
+              : dialog() === 'settings'
+                ? 'Workspace settings'
+                : dialog() === 'updates'
+                  ? 'Updates'
+                  : dialog() === 'about'
+                    ? 'About Loom'
+                    : dialog() === 'service'
+                      ? 'Desktop service'
+                      : dialog() === 'shortcuts'
+                        ? 'Keyboard shortcuts'
+                        : availability().title
         }
         open={
           dialog() !== null &&
@@ -2550,6 +2573,9 @@ export function Workspace() {
         }
         onClose={() => setDialog(null)}
       >
+        <Show when={dialog() === 'flow'}>
+          <FlowEditor projects={projects} close={() => setDialog(null)} />
+        </Show>
         <Show when={dialog() === 'availability'}>
           <p>{availability().detail}</p>
           <button class="primary-button" onClick={() => setDialog(null)}>
@@ -2666,6 +2692,9 @@ export function Workspace() {
         </Show>
         <Show when={dialog() === 'tools' && projects.project()}>
           <section class="dialog-section">
+            <button class="secondary-button" onClick={() => setDialog('flow')}>
+              Create or edit a TikZ flow diagram
+            </button>
             <h3>Find citations</h3>
             <p>Search project references, arXiv and your local Zotero library.</p>
             <button

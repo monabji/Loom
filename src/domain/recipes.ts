@@ -172,3 +172,30 @@ export function magicSummary(recipe: Recipe): string[] {
   if (recipe.source.options) summary.push(`% !TEX options = ${recipe.source.options}`);
   return summary;
 }
+
+/** Follow literal TeX inputs from the resolved root, relative to latexmk's working directory. */
+export function bibliographySource(root: string, files: SourceFile[]): string {
+  const sources = new Map(files.map((file) => [file.path, file.text]));
+  const pending = new Set([root]);
+  const texts: string[] = [];
+  for (const path of pending) {
+    const source = sources.get(path);
+    if (source === undefined) continue;
+    // Consume control symbols in pairs so \\% starts a comment and \% does not.
+    const text = source.replace(/\\[\\%]|%[^\r\n]*/g, (token) =>
+      token.startsWith('%') ? '' : token,
+    );
+    texts.push(text);
+    for (const match of text.matchAll(
+      /\\\\|\\(?:input|include)\s*\{([^{}]+)\}|\\input\s+([^\s{}]+)/g,
+    )) {
+      const name = match[1] ?? match[2];
+      if (!name) continue;
+      const target = posix.normalize(unquote(name));
+      pending.add(
+        !posix.extname(target) && sources.has(target + '.tex') ? target + '.tex' : target,
+      );
+    }
+  }
+  return texts.join('\n');
+}

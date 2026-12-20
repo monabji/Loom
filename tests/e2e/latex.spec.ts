@@ -547,7 +547,7 @@ test.describe('live Phase 3 Electron workflow', () => {
     );
     await page.getByRole('button', { name: 'Scientific tools', exact: true }).click();
     await page.getByRole('button', { name: 'Show in PDF', exact: true }).click();
-    await expect(page.locator('.pdf-source-marker')).toBeAttached();
+    await expect(page.locator('.pdf-source-marker')).toHaveJSProperty('offsetWidth', 4);
     const destination = join(directory, 'export.pdf');
     await app.evaluate(({ dialog }, path) => {
       dialog.showSaveDialog = async () => ({ canceled: false, filePath: path });
@@ -912,4 +912,39 @@ test.describe('PDF workload', () => {
       );
       await expect(page.locator('.pdf-sheet canvas')).toHaveCount(1);
     });
+});
+
+test('flow editor creates and revises editable TikZ without altering surrounding text', async () => {
+  test.skip(process.env.LOOM_TEST_TEX !== '1');
+  await openExample();
+  const open = async () => {
+    await page.getByRole('button', { name: 'Scientific tools', exact: true }).click();
+    await page.getByRole('button', { name: 'Create or edit a TikZ flow diagram' }).click();
+  };
+  await open();
+  await page.getByLabel('Step 1', { exact: true }).fill('Collect specimens');
+  await page.getByRole('button', { name: 'Insert diagram' }).click();
+  await expect(page.locator('.cm-content')).toContainText('Collect specimens');
+  await open();
+  await page.getByLabel('Choose flow diagram').selectOption('0');
+  await page.getByLabel('Step 1', { exact: true }).fill('Collect samples');
+  await page.getByRole('button', { name: 'Update diagram' }).click();
+  await page.keyboard.press('Control+s');
+  await expect.poll(() => readFile(join(root, 'main.tex'), 'utf8')).toContain('Collect samples');
+  const text = await readFile(join(root, 'main.tex'), 'utf8');
+  expect(text).not.toContain('Collect specimens');
+  expect(text.match(/\\begin\{tikzpicture\}/g)).toHaveLength(1);
+  expect(text).toContain('\\input{sections/results}');
+  await page.locator('.compile-source').click();
+  await waitPdf();
+});
+
+test('combined bibliography tutorial opens from the sample library and builds', async () => {
+  test.skip(process.env.LOOM_TEST_TEX !== '1');
+  await dimensions(1440, 960);
+  await page.getByRole('button', { name: /^(Open or create project|More options)$/ }).click();
+  await page.getByText('More sample papers', { exact: true }).click();
+  await page.getByRole('button', { name: /Multi-file paper with bibliography/ }).click();
+  await waitPdf();
+  await expect(page.locator('.textLayer')).toContainText('Multi-File Paper');
 });
