@@ -24,10 +24,11 @@
   <h2>1. Install Loom</h2>
   <p>Loom includes LaTeX and PDF preview tools on Mac and Linux. You can build the sample paper right away.</p>
   <h3 id="mac">Mac</h3>
-  <p><a href="https://github.com/monabji/Loom/releases/download/v1.1.1/Loom-1.1.1-macOS-universal-tex.pkg">Download the Mac installer</a> for macOS 13 or later on Apple silicon or Intel. Open the <strong>.pkg</strong>, follow the prompts, then open Loom in your Applications folder. No dragging or separate MacTeX download is needed.</p>
-  <p>This preview hasn’t been signed with a Developer ID or notarized by Apple. <a href="https://support.apple.com/en-us/102445">macOS may block it</a>.</p>
+  <p><a href="https://github.com/monabji/Loom/releases/download/v1.1.1/Loom-1.1.1-macOS-universal-tex.pkg">Download the Mac installer</a> for macOS 13 or later on Apple silicon or Intel. Open the <strong>.pkg</strong>, follow the prompts, then open Loom in the Applications folder in your home directory (<code>~/Applications</code>). No dragging or separate MacTeX download is needed.</p>
+  <p>This preview hasn’t been signed with a Developer ID or notarized by Apple. If macOS blocks the installer or app, first verify that it came from the official Loom release. Then follow <a href="https://support.apple.com/en-us/102445">Apple’s Open Anyway instructions</a> in Privacy &amp; Security.</p>
   <h3 id="linux">Linux</h3>
-  <p><strong>Ubuntu and Debian (x86-64)</strong> — <a href="https://github.com/monabji/Loom/releases/download/v1.1.1/Loom-1.1.1-amd64.deb">download the .deb</a>, open it in your software installer, choose Install and launch Loom from the applications menu.</p>
+  <p><strong>Ubuntu and Debian (x86-64)</strong> — <a href="https://github.com/monabji/Loom/releases/download/v1.1.1/Loom-1.1.1-amd64.deb">download the .deb</a>, open it in your software installer, choose Install and launch Loom from the applications menu. On a minimal system, install the package and the desktop libraries it needs from a terminal. On Debian 12 and Ubuntu 22.04, use <code>libasound2</code> and <code>libcups2</code> in the command:</p>
+  <pre><code>sudo apt install ./Loom-1.1.1-amd64.deb libgbm1 libasound2t64 libcups2t64</code></pre>
   <p><strong>Other x86-64 distributions</strong> — use the command below or <a href="https://github.com/monabji/Loom/releases/download/v1.1.1/Loom-1.1.1.AppImage">download the AppImage</a>, allow it to run as a program in file properties and open it. If FUSE is unavailable, the command below can run the AppImage without it.</p>
   <h3>Install and open from a terminal</h3>
   <p>On either platform, this command verifies the download and opens Loom for your user account.</p>
