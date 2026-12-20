@@ -100,8 +100,7 @@ electron-builder's `CSC_LINK` and `CSC_KEY_PASSWORD` environment variables (the 
 otherwise), and fails rather than producing an unsigned installer. A signed installer
 identifies the publisher, but SmartScreen reputation can take time to establish and a signature
 does not guarantee that every antivirus will classify a file as safe. If a signed build is still
-detected, submit that exact signed file to the vendor for review. Until a certificate is configured,
-Until a certificate is configured, Windows builds remain unsigned.
+detected, submit that exact signed file to the vendor for review. Until a certificate is configured, Windows builds remain unsigned.
 
 Windows builds do not install updates in-app yet: download the newer installer and run it over
 the old one, with the same checksum and SmartScreen steps. Keep the previous installer if you

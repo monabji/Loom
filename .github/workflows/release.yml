@@ -91,6 +91,16 @@ jobs:
         run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
       - run: npm run check
       - run: npm run build && npx electron-builder --linux AppImage deb --x64 --publish never
+      - name: Check Debian package dependencies in minimal Debian
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          docker run --rm -e DEBIAN_FRONTEND=noninteractive -e VERSION="$version" -v "$PWD/release:/release:ro" debian:trixie bash -euo pipefail -c '
+            apt-get update
+            apt-get install -y --no-install-recommends "/release/Loom-${VERSION}-amd64.deb"
+            ldd /opt/Loom/loom > /tmp/loom-libraries
+            cat /tmp/loom-libraries
+            if grep -q "not found" /tmp/loom-libraries; then exit 1; fi
+          '
       - name: Install and test the Debian package
         env:
           LOOM_E2E_NO_SANDBOX: '1'
