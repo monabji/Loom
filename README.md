@@ -13,7 +13,7 @@ Loom is a desktop editor for writing LaTeX papers. Edit your text on the left an
 
 ## Try Loom
 
-The source version is 1.2.0. Download links list the latest published installers on the [release page](https://github.com/monabji/Loom/releases/latest). The 1.1.1 Linux AppImage and macOS universal package include a basic TeX toolchain. See [installation and Windows signing](docs/INSTALL.md).
+The source version is 1.2.0. Download links list the latest published installers on the [release page](https://github.com/monabji/Loom/releases/latest). The 1.2.0 Linux packages and macOS universal installers include a basic TeX toolchain. See [installation and Windows signing](docs/INSTALL.md).
 
 For the older published AppImage or a development build, install LaTeX on your computer. You’ll need `latexmk` and a compiler such as `pdflatex`. Both are available in TeX Live. You don’t need a Loom account or an AI assistant.
 

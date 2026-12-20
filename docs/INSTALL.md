@@ -10,18 +10,17 @@ to build a PDF immediately. No separate MacTeX installation is required. Loom al
 recognizes a full TeX installation on your system. Papers that need extra packages
 or tools such as Biber may still need a larger TeX distribution.
 
-- **Mac (macOS 13+, Apple silicon or Intel)** — Open the [universal installer](https://github.com/monabji/Loom/releases/download/v1.1.1/Loom-1.1.1-macOS-universal-tex.pkg),
+- **Mac (macOS 13+, Apple silicon or Intel)** — Open the [universal installer](https://github.com/monabji/Loom/releases/download/v1.2.0/Loom-1.2.0-macOS-universal-tex.pkg),
   follow the prompts, then launch Loom from the Applications folder in your home directory (`~/Applications`). Older Mac downloads
   without `-tex` in the filename require a separate TeX installation. This preview has no
   Developer ID signature or Apple notarization. If macOS blocks the installer or app, verify
   the download against the published checksum and follow [Apple’s Open Anyway instructions](https://support.apple.com/en-us/102445).
-- **Ubuntu and Debian (x86-64)** — Open the [.deb package](https://github.com/monabji/Loom/releases/download/v1.1.1/Loom-1.1.1-amd64.deb)
+- **Ubuntu and Debian (x86-64)** — Open the [.deb package](https://github.com/monabji/Loom/releases/download/v1.2.0/Loom-1.2.0-amd64.deb)
   with your software installer, choose Install, then open Loom from your applications menu.
-  On minimal systems, run the following in your download folder. On Debian 12 and Ubuntu 22.04,
-  use `libasound2` and `libcups2` in the command.
+  You can also install it from a terminal in your download folder:
 
   ```sh
-  sudo apt install ./Loom-1.1.1-amd64.deb libgbm1 libasound2t64 libcups2t64
+  sudo apt install ./Loom-1.2.0-amd64.deb
   ```
 
 - **Other x86-64 Linux systems** — Use the terminal installer or the standalone AppImage below.
@@ -38,11 +37,11 @@ curl -fsSL https://loom-latex.pages.dev/install.sh | bash
 
 ### Linux AppImage
 
-The latest published AppImage is 1.1.1. Download `Loom-<version>.AppImage` and its matching `Loom-<version>.AppImage.sha256` from the
+The latest published AppImage is 1.2.0. Download `Loom-<version>.AppImage` and its matching `Loom-<version>.AppImage.sha256` from the
 same release into one folder, then verify and run:
 
 ```sh
-version=1.1.1
+version=1.2.0
 sha256sum -c "Loom-$version.AppImage.sha256" &&
   chmod +x "Loom-$version.AppImage" &&
   "./Loom-$version.AppImage"

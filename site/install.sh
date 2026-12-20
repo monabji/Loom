@@ -2,17 +2,17 @@
 # Run only after Bash has parsed the complete function.
 install_loom() (
   set -eu
-  base=https://github.com/monabji/Loom/releases/download/v1.1.1
+  base=https://github.com/monabji/Loom/releases/download/v1.2.0
   case "$(uname -s):$(uname -m)" in
     Darwin:arm64|Darwin:x86_64)
-      file=Loom-1.1.1-macOS-universal-tex.zip
-      hash=444345ee6322bc29376fab9c487542c2fa383d131953ae127dedfc27f51fef2b
+      file=Loom-1.2.0-macOS-universal-tex.zip
+      hash=133a7bc1f47ec363840673b4256b6caaa342b71803ba34dd55320ba691fe8952
       destination="$HOME/Applications"
       target="$destination/Loom.app"
       ;;
     Linux:x86_64)
-      file=Loom-1.1.1.AppImage
-      hash=776aef8ed5251435e0bdc6ecf25d245c40248a16c122cd4f85496778a6d2b334
+      file=Loom-1.2.0.AppImage
+      hash=880c023c73117a54e86211815916f8aefde468036e07a202715b6d4e78ca706b
       destination="$HOME/.local/bin"
       target="$destination/loom"
       ;;
