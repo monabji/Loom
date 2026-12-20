@@ -90,7 +90,12 @@ jobs:
       - name: Use the tagged commit timestamp
         run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
       - run: npm run check
-      - run: npm run build && npx electron-builder --linux AppImage deb --x64 --publish never
+      - name: Build Debian and AppImage packages
+        run: |
+          npm run build
+          # Build AppImage last so release/latest-linux.yml describes the AppImage updater target.
+          npx electron-builder --linux deb --x64 --publish never
+          npx electron-builder --linux AppImage --x64 --prepackaged release/linux-unpacked --publish never
       - name: Check Debian package dependencies in minimal Debian
         run: |
           version="${GITHUB_REF_NAME#v}"
