@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Features - Loom</title>
 <script>
-  let mode = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  let mode = 'light';
   try { mode = localStorage.getItem('loom-theme') || mode } catch {}
   document.documentElement.dataset.theme = mode;
 </script>

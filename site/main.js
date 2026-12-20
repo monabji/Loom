@@ -211,15 +211,13 @@ function closeSection() {
 }
 
 const theme = document.querySelector('#theme');
-const systemDark = matchMedia('(prefers-color-scheme: dark)');
 const root = document.documentElement;
 let preference = root.dataset.theme;
 function applyTheme() {
-  root.dataset.theme = preference || (systemDark.matches ? 'dark' : 'light');
+  root.dataset.theme = preference || 'light';
   theme.setAttribute('aria-pressed', String(root.dataset.theme === 'dark'));
 }
 applyTheme();
-systemDark.addEventListener('change', applyTheme);
 theme.onclick = () => {
   preference = root.dataset.theme === 'dark' ? 'light' : 'dark';
   applyTheme();
