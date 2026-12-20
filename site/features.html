@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Features — Loom</title>
+<title>Features - Loom</title>
 <script>
   let mode = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
   try { mode = localStorage.getItem('loom-theme') || mode } catch {}
   document.documentElement.dataset.theme = mode;
 </script>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="features.css">
 <script defer src="features.js"></script>
@@ -33,7 +34,7 @@
     </button>
     <div class="controls">
       <button id="previous" aria-label="Previous theme">←</button>
-      <span id="name">Loom · Light</span>
+      <span id="name">Loom | Light</span>
       <button id="next" aria-label="Next theme">→</button>
       <button id="play">▷ Play</button>
     </div>

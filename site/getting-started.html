@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Download Loom and build your first LaTeX paper.">
-<title>Getting started — Loom</title>
+<title>Getting started - Loom</title>
 <script>
   try {
     const saved = localStorage.getItem('loom-theme');
     if (saved) document.documentElement.dataset.theme = saved;
   } catch {}
 </script>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="stylesheet" href="styles.css">
 <link rel="stylesheet" href="pages.css">
 </head>
@@ -21,12 +22,18 @@
   <p class="lede">Write in LaTeX, keep your project files on your computer, and see the typeset PDF beside your source.</p>
 
   <h2>1. Install Loom</h2>
-  <p>Download the Linux x86_64 AppImage and its matching SHA-256 file from the <a href="https://github.com/monabji/Loom/releases">official releases</a>. Keep both files in the same folder, then verify and launch the AppImage:</p>
-  <pre><code>version=1.1.1
-sha256sum -c "Loom-${version}.AppImage.sha256"
-chmod +x "Loom-${version}.AppImage"
-"./Loom-${version}.AppImage"</code></pre>
-  <p>Set <code>version</code> to the release you downloaded. If the checksum does not match, delete the download and fetch it again.</p>
+  <p>Loom includes LaTeX and PDF preview tools on Mac and Linux. You can build the sample paper right away.</p>
+  <h3 id="mac">Mac</h3>
+  <p><a href="https://github.com/monabji/Loom/releases/download/v1.2.0/Loom-1.2.0-macOS-universal-tex.pkg">Download the Mac installer</a> for macOS 13 or later on Apple silicon or Intel. Open the <strong>.pkg</strong>, follow the prompts, then open Loom in your Applications folder. No dragging or separate MacTeX download is needed.</p>
+  <p>This preview hasn’t been signed with a Developer ID or notarized by Apple. <a href="https://support.apple.com/en-us/102445">macOS may block it</a>.</p>
+  <h3 id="linux">Linux</h3>
+  <p><strong>Ubuntu and Debian (x86-64)</strong> — <a href="https://github.com/monabji/Loom/releases/download/v1.2.0/Loom-1.2.0-amd64.deb">download the .deb</a>, open it in your software installer, choose Install and launch Loom from the applications menu.</p>
+  <p><strong>Other x86-64 distributions</strong> — use the command below or <a href="https://github.com/monabji/Loom/releases/download/v1.2.0/Loom-1.2.0.AppImage">download the AppImage</a>, allow it to run as a program in file properties and open it. If FUSE is unavailable, the command below can run the AppImage without it.</p>
+  <h3>Install and open from a terminal</h3>
+  <p>On either platform, this command verifies the download and opens Loom for your user account.</p>
+  <pre><code>curl -fsSL https://loom-latex.pages.dev/install.sh | bash</code></pre>
+  <p><a href="install.sh">Read the installer</a>. It installs to <code>~/Applications/Loom.app</code> on Mac or <code>~/.local/bin/loom</code> on Linux. If a different app already exists there, it stops before replacing it.</p>
+  <h3>Windows</h3>
   <p>Windows release status can change. Check the current release page for platform files and notes before installing.</p>
 
   <h2>2. Open a paper</h2>

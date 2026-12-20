@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.2.0] - 2026-12-20
+
+### Added
+
+- Added editable TikZ flow diagrams, accessible figure checks and a multi-file bibliography sample.
+- Added an organized agent file workflow, clearer file navigation and expanded installer verification.
+
+### Improved
+
+- Fixed agent connection supervision, paper tool permissions, auto-accept edits and chat keyboard behavior.
+- Improved CLI streaming, project file handling and bibliography detection.
+- Added Debian and universal macOS packages to the release workflow.
+
 ## [1.1.1] - 2026-12-19
 
 - Restored access to the read-only example from Workspace settings and updated Electron tests for the current workspace.

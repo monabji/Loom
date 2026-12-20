@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="Loom is an agent native LaTeX editor for writing, building, and refining research papers in one local workspace.">
-<title>Loom — An Agent Native LaTeX Editor.</title>
+<title>Loom - An Agent Native LaTeX Editor.</title>
 <script>
   try {
     const saved = localStorage.getItem('loom-theme');
     if (saved) document.documentElement.dataset.theme = saved;
   } catch {}
 </script>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="stylesheet" href="styles.css">
 <script defer src="main.js"></script>
 <link rel="stylesheet" href="bib.css">
@@ -32,7 +33,7 @@
   </svg>
 </button>
 <main>
-  <button id="logo" aria-label="Loom — view LaTeX source">
+  <button id="logo" aria-label="Loom - view LaTeX source">
   <picture>
     <source media="(prefers-reduced-motion: no-preference)" srcset="loom.svg#draw">
     <img src="loom.svg" alt="Loom">
@@ -40,11 +41,23 @@
   </button>
   <h1>An Agent Native LaTeX Editor.</h1>
   <div class="downloads">
-    <a href="https://github.com/monabji/Loom/releases/download/v1.1.1/Loom-1.1.1.AppImage">
-      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2v14m-6-6 6 6 6-6M3 16v5h18v-5"/></svg>Download for Linux
+    <a id="linux-download" href="https://github.com/monabji/Loom/releases/download/v1.2.0/Loom-1.2.0-amd64.deb">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2v14m-6-6 6 6 6-6M3 16v5h18v-5"/></svg>Linux (.deb)
+    </a>
+    <a id="mac-download" href="https://github.com/monabji/Loom/releases/download/v1.2.0/Loom-1.2.0-macOS-universal-tex.pkg">
+      <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 2v14m-6-6 6 6 6-6M3 16v5h18v-5"/></svg>Mac
     </a>
     <span>Windows <small>Coming soon</small></span>
   </div>
+  <p class="download-help" role="status">LaTeX included. <a href="https://github.com/monabji/Loom/releases/download/v1.2.0/Loom-1.2.0.AppImage">Linux AppImage</a> · <a href="getting-started.html">Install help</a></p>
+  <details class="terminal">
+    <summary><span aria-hidden="true">›_</span> Install and open via terminal</summary>
+    <div class="terminal-command">
+      <code id="install-command">curl -fsSL https://loom-latex.pages.dev/install.sh | bash</code>
+      <button type="button" id="copy-command" aria-live="polite">Copy</button>
+    </div>
+    <p>One command for Mac or x86-64 Linux. It checks the download and opens Loom. <a href="install.sh">View script</a></p>
+  </details>
 </main>
 <button id="screensaver" aria-label="Math screensaver" aria-controls="symbols"
         aria-pressed="false" title="Show screensaver">*</button>
@@ -99,7 +112,8 @@
 {\Large An Agent Native \LaTeX{} Editor.\par}
 
 \bigskip
-\href{https://github.com/monabji/Loom/releases/download/v1.1.1/Loom-1.1.1.AppImage}{Download for Linux}
+\href{https://github.com/monabji/Loom/releases/download/v1.2.0/Loom-1.2.0-amd64.deb}{Linux (.deb)}
+\quad \href{https://github.com/monabji/Loom/releases/download/v1.2.0/Loom-1.2.0-macOS-universal-tex.pkg}{Mac}
 \quad Windows \textit{Coming soon}
 \vspace*{\fill}
 \end{document}</pre>

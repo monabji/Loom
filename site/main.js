@@ -276,7 +276,7 @@ document.addEventListener('keydown', (event) => {
   )
     return;
   const key = event.key.toLowerCase();
-  if (key === ' ' && event.target.matches('button, a')) return;
+  if (key === ' ' && event.target.closest('button, a, summary')) return;
   const page = new Map([
     ['a', 'about'],
     ['g', 'github'],
@@ -417,3 +417,32 @@ async function startScreensaver() {
   resume();
 }
 startScreensaver();
+
+const downloadHelp = document.querySelector('.download-help');
+for (const [id, message] of [
+  ['mac-download', 'Open the .pkg, choose Install, then open Loom in Applications.'],
+  ['linux-download', 'On Ubuntu or Debian, open the .deb, choose Install, then launch Loom.'],
+]) {
+  document.getElementById(id).addEventListener('click', () => {
+    downloadHelp.firstChild.textContent = message + ' ';
+  });
+}
+
+const copyCommand = document.querySelector('#copy-command');
+let copyReset;
+copyCommand.addEventListener('click', async () => {
+  const command = document.querySelector('#install-command');
+  try {
+    await navigator.clipboard.writeText(command.textContent);
+    copyCommand.textContent = 'Copied!';
+  } catch {
+    const range = document.createRange();
+    range.selectNodeContents(command);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+    copyCommand.textContent = 'Selected';
+  }
+  clearTimeout(copyReset);
+  copyReset = setTimeout(() => { copyCommand.textContent = 'Copy'; }, 2400);
+});

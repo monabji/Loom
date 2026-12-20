@@ -1,7 +1,8 @@
 {
   "name": "loom",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "A local scientific writing workspace — LaTeX source, builds and PDF",
+  "homepage": "https://loom-latex.pages.dev/",
   "desktopName": "org.loom.workspace.desktop",
   "author": "Loom contributors",
   "private": true,
@@ -23,8 +24,10 @@
     "check": "npm run format:check && npm run typecheck && npm test && npm run build",
     "build": "electron-vite build",
     "package": "npm run build && electron-builder --linux dir --publish never",
+    "package:mac": "npm run build && electron-builder --mac pkg zip --universal --publish never",
     "package:windows": "npm run build && electron-builder --win nsis --x64 --publish never",
     "package:windows:signed": "npm run package:windows -- -c.forceCodeSigning=true",
+    "package:deb": "npm run build && electron-builder --linux deb --x64 --publish never",
     "package:appimage": "npm run build && electron-builder --linux AppImage --publish never",
     "try:phase3": "node scripts/try-phase-3.mjs",
     "try:phase7": "node scripts/try-phase-7.mjs",
@@ -78,6 +81,26 @@
     "toolsets": {
       "nsis": "1.2.1",
       "winCodeSign": "1.1.0"
+    },
+    "mac": {
+      "icon": "design/brand/loom-app-icon.png",
+      "category": "public.app-category.productivity",
+      "files": [
+        "!node_modules/@napi-rs/canvas*/**/*"
+      ],
+      "minimumSystemVersion": "13.0",
+      "artifactName": "Loom-${version}-macOS-${arch}-tex.${ext}"
+    },
+    "pkg": {
+      "allowAnywhere": false,
+      "allowCurrentUserHome": true,
+      "allowRootDirectory": false,
+      "isRelocatable": false,
+      "overwriteAction": "upgrade"
+    },
+    "deb": {
+      "maintainer": "Loom contributors <monabji@users.noreply.github.com>",
+      "artifactName": "Loom-${version}-amd64.deb"
     },
     "win": {
       "icon": "design/brand/loom-app-icon.png",
@@ -143,6 +166,10 @@
         "to": "examples/phase-3/missing-package"
       },
       {
+        "from": "examples/phase-3/multi-file-bibliography",
+        "to": "examples/phase-3/multi-file-bibliography"
+      },
+      {
         "from": "LICENSE",
         "to": "notices/Loom-LICENSE.txt"
       },
@@ -178,6 +205,9 @@
   "license": "GPL-3.0-or-later",
   "overrides": {
     "cross-spawn": "8.0.0",
+    "@malept/cross-spawn-promise": {
+      "cross-spawn": "7.1.2"
+    },
     "electron-updater": {
       "semver": "7.8.6"
     },

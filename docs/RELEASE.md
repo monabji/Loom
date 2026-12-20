@@ -22,9 +22,11 @@ This page separates checks the repository can run from checks that need release 
    git push origin v1.0.0
    ```
 
-4. The [Release workflow](../.github/workflows/release.yml) verifies that the tag matches `package.json`, runs `npm run check`, builds the AppImage, writes a SHA-256 file and publishes the GitHub release with:
+4. The [Release workflow](../.github/workflows/release.yml) verifies that the tag matches `package.json`, runs `npm run check`, builds a sample PDF with the AppImage, Debian package and both Mac packages, writes SHA-256 files and publishes the GitHub release with:
    - `Loom-<version>.AppImage`
    - `Loom-<version>.AppImage.sha256`
+   - `Loom-<version>-amd64.deb` and its `.sha256`
+   - `Loom-<version>-macOS-universal-tex.zip` and `.pkg`, each with its own `.sha256`
    - `latest-linux.yml`
    - `loom-sbom.spdx.json` and `loom-sbom.spdx.json.sha256`
    - `Loom-<version>.AppImage.sig` and `loom-release-public.pem` when `RELEASE_SIGNING_KEY` is configured
@@ -78,6 +80,17 @@ For the packaging check, extract the verified executable and inspect the reposit
 The installed AppImage checks the latest release once per day. It downloads only after the user chooses Download, verifies the SHA-512 value from the update metadata and installs only after confirmation and a clean save. Installation replaces the existing AppImage. Keep a separate verified copy for rollback.
 
 Do not publish a release asset by hand without `latest-linux.yml`. Without it, the update center can see the release but cannot verify or install it.
+
+## Mac packaging
+
+On macOS, run `npm ci` and `npm run package:mac -- -c.mac.identity=-` for the ad hoc signed preview.
+Run `bash scripts/verify-mac.sh <zip>` to test the archive. On a disposable GitHub-hosted Mac,
+the workflow also installs the PKG in the runner’s Applications folder. Each check verifies the
+app signature and both architectures, then builds a PDF with only bundled TeX tools.
+The release workflow runs this on macOS. Ad hoc signing does not provide Apple notarization.
+
+Before deploying the website, update the download links and the pinned hashes in `site/install.sh`
+from the published assets. Verify each link and run the script in a clean user account.
 
 ## Packaging checks
 

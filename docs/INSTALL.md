@@ -1,33 +1,47 @@
 # Install Loom
 
 Loom runs locally. There is no Loom account, and installing Loom does not upload your paper
-anywhere. This page covers the two desktop installs: the **Linux AppImage** and the
-**Windows installer**.
+anywhere. This page covers Linux, Windows and macOS.
 
-Builds differ, so check the assets of the release you download. Loom **1.1.1** provides a Linux
-x86_64 AppImage. Only use the Windows instructions if the installer is listed. The older **0.3.0** release is a Linux
-AppImage only and needs a separate TeX installation for PDF previews. Builds from this source tree include a basic
-TeX toolchain (TinyTeX: `latexmk`, pdfLaTeX, XeLaTeX, LuaLaTeX, BibTeX, `kpsewhich` and
-SyncTeX — the packager fails the build if any of them is missing — plus the TexLab language
-server) in the AppImage and in a locally built Windows installer, so an ordinary paper can build
-without installing TeX Live first. If a full TeX installation (TeX Live or MiKTeX) is already on
-your `PATH`, Loom uses that first; the bundled toolchain is the fallback. The bundle has BibTeX
-but not `biber`, and it is a basic set: a paper needing other packages or tools still needs a
-full TeX installation — check the build log.
+## Mac and Linux
 
-## Linux x86_64 (AppImage)
+The installers below include TinyTeX, SyncTeX and TexLab. Open **Try a sample paper**
+to build a PDF immediately. No separate MacTeX installation is required. Loom also
+recognizes a full TeX installation on your system. Papers that need extra packages
+or tools such as Biber may still need a larger TeX distribution.
+
+- **Mac (macOS 13+, Apple silicon or Intel)** — Open the [universal installer](https://github.com/monabji/Loom/releases/download/v1.2.0/Loom-1.2.0-macOS-universal-tex.pkg),
+  follow the prompts, then launch Loom from your Applications folder. Older Mac downloads
+  without `-tex` in the filename require a separate TeX installation. This preview has no
+  Developer ID signature or Apple notarization, so macOS may block it.
+- **Ubuntu and Debian (x86-64)** — Open the [.deb package](https://github.com/monabji/Loom/releases/download/v1.2.0/Loom-1.2.0-amd64.deb)
+  with your software installer, choose Install, then open Loom from your applications menu.
+- **Other x86-64 Linux systems** — Use the terminal installer or the standalone AppImage below.
+
+### Install and launch from a terminal
+
+The [installer script](https://loom-latex.pages.dev/install.sh) checks the SHA-256 digest,
+installs Loom for your account and opens it. It uses `~/Applications/Loom.app` on Mac and
+`~/.local/bin/loom` on Linux. It leaves unrelated files and existing Mac installations in place.
+
+```sh
+curl -fsSL https://loom-latex.pages.dev/install.sh | bash
+```
+
+### Linux AppImage
 
 Download `Loom-<version>.AppImage` and its matching `Loom-<version>.AppImage.sha256` from the
 same release into one folder, then verify and run:
 
 ```sh
-version=1.1.1
+version=1.2.0
 sha256sum -c "Loom-$version.AppImage.sha256" &&
   chmod +x "Loom-$version.AppImage" &&
   "./Loom-$version.AppImage"
 ```
 
-Stop if the checksum check fails, and re-download. Keep a verified copy of the previous
+Stop if the checksum check fails, and re-download. If FUSE is unavailable, run the verified file with
+`"./Loom-$version.AppImage" --appimage-extract-and-run`. Keep a verified copy of the previous
 AppImage if you want to roll back, because in-app updates replace the file you launched.
 
 ## Windows x64 installer
@@ -90,6 +104,8 @@ want to roll back; replacing it does not delete your papers.
 Choose **Try a sample paper** to test your setup, or **Open folder** to work on your own paper.
 PDF previews update automatically when you pause typing; press `Ctrl+Shift+B` to build manually.
 
-To remove Loom on Windows, use the entry in Settings → Apps (the installer registers an
-uninstaller). On Linux, delete the AppImage. Neither removes your papers, which stay in your
-own folders. See [export and recovery](EXIT-PATH.md) before deleting Loom's application data.
+On Mac, move Loom to the Trash. On Debian or Ubuntu, remove the package using the software
+installer. For a standalone AppImage, delete the file. The Linux terminal installer also adds
+`org.loom.workspace.desktop` under `~/.local/share/applications` and an icon under
+`~/.local/share/icons` by default. On Windows, use Settings → Apps. Your papers stay in your own
+folders. See [export and recovery](EXIT-PATH.md) before deleting Loom's application data.

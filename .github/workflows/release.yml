@@ -34,9 +34,42 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
+  mac:
+    name: Build and test universal macOS packages
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 26.7.0
+          cache: npm
+      - run: npm install --global npm@11.19.0
+      - run: npm ci
+      - run: npm run package:mac -- -c.mac.identity=-
+      - name: Verify both packages
+        run: |
+          base="release/Loom-${GITHUB_REF_NAME#v}-macOS-universal-tex"
+          for file in "$base.pkg" "$base.zip"; do
+            bash scripts/verify-mac.sh "$file"
+            (cd release && shasum -a 256 "${file##*/}" > "${file##*/}.sha256")
+          done
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mac-packages
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 2
+          path: |
+            release/*.pkg
+            release/*.zip
+            release/*.sha256
+
   release:
-    name: Build and publish Linux release
-    needs: e2e
+    name: Build Linux and publish verified installers
+    needs: [e2e, mac]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -57,11 +90,38 @@ jobs:
       - name: Use the tagged commit timestamp
         run: echo "SOURCE_DATE_EPOCH=$(git log -1 --format=%ct)" >> "$GITHUB_ENV"
       - run: npm run check
-      - run: npm run package:appimage
+      - run: npm run build && npx electron-builder --linux AppImage deb --x64 --publish never
+      - name: Install and test the Debian package
+        env:
+          LOOM_E2E_NO_SANDBOX: '1'
+          LOOM_E2E_EXECUTABLE: /usr/bin/loom
+        run: |
+          sudo apt-get install -y "./release/Loom-${GITHUB_REF_NAME#v}-amd64.deb"
+          xvfb-run -a npx playwright test tests/e2e/installer.spec.ts
+      - name: Launch the AppImage without requiring a FUSE mount
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          LOOM_E2E_NO_SANDBOX: '1'
+        run: |
+          export LOOM_E2E_EXECUTABLE="$PWD/release/Loom-${GITHUB_REF_NAME#v}.AppImage"
+          xvfb-run -a npx playwright test tests/e2e/installer.spec.ts
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mac-packages
+          path: release
+      - name: Verify transferred Mac packages
+        working-directory: release
+        run: |
+          base="Loom-${GITHUB_REF_NAME#v}-macOS-universal-tex"
+          sha256sum -c "$base.pkg.sha256" "$base.zip.sha256"
       - name: Write checksum
         run: |
           version="${GITHUB_REF_NAME#v}"
-          (cd release && sha256sum "Loom-${version}.AppImage" > "Loom-${version}.AppImage.sha256")
+          cd release
+          for file in "Loom-${version}.AppImage" "Loom-${version}-amd64.deb"; do
+            sha256sum "$file" > "$file.sha256"
+            sha256sum -c "$file.sha256"
+          done
       - name: Generate SPDX SBOM
         run: |
           node scripts/sbom.mjs --output release/loom-sbom.spdx.json
@@ -102,6 +162,12 @@ jobs:
             notes=(--notes-file "docs/releases/${version}.md")
           fi
           assets=(
+            "release/Loom-${version}-amd64.deb"
+            "release/Loom-${version}-amd64.deb.sha256"
+            "release/Loom-${version}-macOS-universal-tex.pkg"
+            "release/Loom-${version}-macOS-universal-tex.pkg.sha256"
+            "release/Loom-${version}-macOS-universal-tex.zip"
+            "release/Loom-${version}-macOS-universal-tex.zip.sha256"
             "release/Loom-${version}.AppImage"
             release/latest-linux.yml
             "release/Loom-${version}.AppImage.sha256"

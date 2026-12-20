@@ -4,7 +4,7 @@ const label = document.querySelector('#name');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const palettes = ['Loom', 'Ocean', 'Grove', 'Ember', 'Iris', 'Rose'];
 const slides = ['Light', 'Dark'].flatMap(scheme => palettes.map(theme => ({
-  name: theme + ' · ' + scheme,
+  name: theme + ' / ' + scheme,
   src: 'assets/' + (theme === 'Loom' ? 'loom' : 'loom-' + theme.toLowerCase())
     + '-' + scheme.toLowerCase() + '.png',
 })));

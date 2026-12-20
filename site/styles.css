@@ -60,8 +60,9 @@ main {
 }
 img { display: block; width: min(65vw, 320px) }
 h1 { font: 400 clamp(19px, 3vw, 28px) ComputerModern, serif; margin: 24px 0 38px }
-.downloads { flex-wrap: wrap; gap: 14px }
-.downloads > *, #build { border-radius: 6px; padding: 0 20px; height: 49px; white-space: nowrap }
+.downloads { flex-wrap: wrap; gap: 9px }
+.downloads > * { font-size: 16px; height: 37px; padding: 0 15px; gap: 7px; border-radius: 6px; white-space: nowrap }
+#build { border-radius: 6px; padding: 0 20px; height: 49px; white-space: nowrap }
 .downloads a, #build { background: var(--ink); color: var(--reverse); text-decoration: none }
 .downloads a:hover, #build:hover { background: var(--hover) }
 .downloads span { border: 1px solid var(--rule) }
@@ -76,7 +77,7 @@ pre { white-space: pre-wrap; font-size: 14px; margin-top: 0; min-height: 12em; o
 #build { position: relative }
 dialog:has(video:not([hidden])) { width: min(94vw,1100px) }
 video:not([hidden]) { display: block; width: 100%; max-height: 75vh; background: black }
-@media(max-width: 490px) { .downloads { flex-direction: column } .downloads > * { width: 225px } }
+@media(max-width: 410px) { .downloads span { flex-basis: 100%; border: 0; height: 24px } }
 
 /* The final page uses the original layout. All motion has a static fallback. */
 #editor { position: relative }
@@ -296,7 +297,7 @@ body:has(#logo) main { min-height: calc(100svh - 72px) }
     font-size: clamp(19px, 5.4vw, 25px);
   }
   body:has(#logo) .downloads { gap: 8px }
-  body:has(#logo) .downloads > * { height: 44px; width: min(260px, 88vw) }
+  body:has(#logo) .downloads > * { padding: 0 13px }
   body:has(#logo) .site-footer {
     flex-wrap: nowrap;
     gap: 4px 12px;
@@ -334,7 +335,7 @@ body:has(#logo) main { min-height: calc(100svh - 72px) }
   body:has(#logo) main { padding-top: 68px; padding-bottom: 10px }
   body:has(#logo) main img:not(.agent-marks img) { width: min(53vw, 205px) }
   body:has(#logo) h1 { margin: 12px 0 18px; font-size: clamp(18px, 5vw, 23px) }
-  body:has(#logo) .downloads > * { height: 40px }
+  body:has(#logo) .downloads a { height: 36px }
 }
 
 .agent-marks {
@@ -378,3 +379,20 @@ body:has(#logo) main { min-height: calc(100svh - 72px) }
   #about .agent-marks { font-size: 14px }
   #about .agent-marks img { width: 18px; height: 18px }
 }
+
+.download-help { margin: 14px 0 0; color: var(--muted); font-size: 14px; line-height: 1.4; max-width: 44ch }
+.download-help a { text-underline-offset: 3px }
+
+.terminal { margin-top: 12px; width: min(100%, 540px); min-width: 0; font-size: 15px }
+.terminal summary { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; padding: 7px }
+.terminal summary::-webkit-details-marker { display: none }
+.terminal summary span { font: 600 15px monospace }
+.terminal summary::after { content: ''; width: 5px; height: 5px; border: solid currentColor; border-width: 0 1px 1px 0; transform: translateY(-2px) rotate(45deg) }
+.terminal[open] summary::after { transform: translateY(2px) rotate(225deg) }
+.terminal-command { display: flex; align-items: center; gap: 12px; margin: 6px auto; padding: 7px 8px 7px 14px; border: 1px solid var(--rule); border-radius: 9px; background: color-mix(in srgb, var(--ink) 4%, var(--paper)) }
+.terminal-command code { flex: 1; text-align: left; overflow-wrap: anywhere; font: 13px/1.6 monospace; user-select: all }
+.terminal-command button { border-radius: 5px; background: var(--ink); color: var(--reverse); padding: 7px 12px; min-width: 68px }
+.terminal-command button:hover { background: var(--hover) }
+.terminal p { color: var(--muted); margin: 10px 0; font-size: 14px }
+body:has(.terminal[open]) { height: auto; overflow-y: auto }
+body:has(.terminal[open]) main { grid-template-columns: minmax(0, 1fr) }

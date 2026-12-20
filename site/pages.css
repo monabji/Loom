@@ -99,3 +99,4 @@
   .document-main table { table-layout: fixed; font-size: 13px }
   .document-main th, .document-main td { padding: 8px 5px; overflow-wrap: anywhere }
 }
+.document-main #mac { scroll-margin-top: 80px }
