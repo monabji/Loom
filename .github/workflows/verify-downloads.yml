@@ -1,0 +1,72 @@
+name: Verify published installers
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Published version without the v prefix
+        required: true
+        default: '1.1.1'
+
+permissions:
+  contents: read
+
+jobs:
+  debian:
+    name: Install and launch on Debian
+    runs-on: ubuntu-latest
+    container: node:26-trixie
+    timeout-minutes: 15
+    env:
+      LOOM_RELEASE_VERSION: ${{ inputs.version }}
+      LOOM_E2E_EXECUTABLE: /usr/bin/loom
+      LOOM_E2E_NO_SANDBOX: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - run: npm ci
+      - name: Install the published Debian package
+        shell: bash
+        run: |
+          [[ "$LOOM_RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          file="Loom-$LOOM_RELEASE_VERSION-amd64.deb"
+          url="https://github.com/monabji/Loom/releases/download/v$LOOM_RELEASE_VERSION/$file"
+          curl -fsSL --retry 3 "$url" -o "$file"
+          curl -fsSL --retry 3 "$url.sha256" -o "$file.sha256"
+          sha256sum -c "$file.sha256"
+          apt-get update
+          apt-get install -y --no-install-recommends "./$file" xvfb xauth
+          ldd /opt/Loom/loom > /tmp/loom-libraries
+          cat /tmp/loom-libraries
+          if grep -q 'not found' /tmp/loom-libraries; then exit 1; fi
+      - run: xvfb-run -a npx playwright test tests/e2e/installer.spec.ts
+
+  mac:
+    name: Install and launch on ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      LOOM_RELEASE_VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 26.7.0
+          cache: npm
+      - run: npm ci
+      - name: Install the published universal package
+        run: |
+          [[ "$LOOM_RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          file="Loom-$LOOM_RELEASE_VERSION-macOS-universal-tex.pkg"
+          url="https://github.com/monabji/Loom/releases/download/v$LOOM_RELEASE_VERSION/$file"
+          curl -fsSL --retry 3 "$url" -o "$file"
+          curl -fsSL --retry 3 "$url.sha256" -o "$file.sha256"
+          shasum -a 256 -c "$file.sha256"
+          bash scripts/verify-mac.sh "$file"
