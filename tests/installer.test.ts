@@ -13,10 +13,15 @@ describe.skipIf(process.platform === 'win32')('terminal installer', () => {
     /hash=[0-9a-f]{64}/g,
     'hash=' + digest,
   );
-  const run = (data = payload) =>
+  const run = (data = payload, display = false) =>
     spawnSync('bash', [], {
       input: script,
-      env: { HOME: home, PATH: home + ':' + process.env.PATH, DATA: data },
+      env: {
+        HOME: home,
+        PATH: home + ':' + process.env.PATH,
+        DATA: data,
+        ...(display ? { DISPLAY: ':99' } : {}),
+      },
       encoding: 'utf8',
     });
   const command = (name: string, body: string) =>
@@ -41,6 +46,12 @@ describe.skipIf(process.platform === 'win32')('terminal installer', () => {
     writeFileSync(path, 'another tool');
     expect(run().status).not.toBe(0);
     expect(readFileSync(path, 'utf8')).toBe('another tool');
+  });
+
+  test('Linux reports when the installed app exits during startup', () => {
+    const result = run(payload, true);
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('it could not start');
   });
 
   test.each(['arm64', 'x86_64'])('Mac %s checks the ZIP and app before installation', (arch) => {

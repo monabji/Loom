@@ -2,16 +2,16 @@
 # Run only after Bash has parsed the complete function.
 install_loom() (
   set -eu
-  base=https://github.com/monabji/Loom/releases/download/v1.2.0
+  base=https://github.com/monabji/Loom/releases/download/v1.1.1
   case "$(uname -s):$(uname -m)" in
     Darwin:arm64|Darwin:x86_64)
-      file=Loom-1.2.0-macOS-universal-tex.zip
+      file=Loom-1.1.1-macOS-universal-tex.zip
       hash=444345ee6322bc29376fab9c487542c2fa383d131953ae127dedfc27f51fef2b
       destination="$HOME/Applications"
       target="$destination/Loom.app"
       ;;
     Linux:x86_64)
-      file=Loom-1.2.0.AppImage
+      file=Loom-1.1.1.AppImage
       hash=776aef8ed5251435e0bdc6ecf25d245c40248a16c122cd4f85496778a6d2b334
       destination="$HOME/.local/bin"
       target="$destination/loom"
@@ -81,8 +81,16 @@ DESKTOP
   fi
   cd "$HOME"
   if [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
-    echo "Opening Loom. Start it again from your applications menu or $target."
-    nohup "$target" "${args[@]}" </dev/null >/dev/null 2>&1 &
+    launch_log="$temp/launch.log"
+    nohup "$target" "${args[@]}" </dev/null >"$launch_log" 2>&1 &
+    launch_pid=$!
+    sleep 2
+    if ! kill -0 "$launch_pid" 2>/dev/null; then
+      echo "Loom was installed, but it could not start. Startup output follows." >&2
+      cat "$launch_log" >&2
+      exit 1
+    fi
+    echo "Loom started. Start it again from your applications menu or $target."
   else
     echo "Installed Loom. Start it from your desktop with $target ${args[*]}"
   fi
