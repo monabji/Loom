@@ -139,7 +139,7 @@ const modes = [
   {
     id: 'auto-accept-edits',
     name: 'Auto-accept edits',
-    description: 'Allow file edits; ask before commands and other actions.',
+    description: 'Keep successful edits automatically. Ask before other commands.',
     icon: 'edit',
   },
   {
@@ -197,7 +197,7 @@ export function AgentChatMenus(props: { agent: AgentWorkspace; onConnect: () => 
           {
             ...modes[1],
             description:
-              'Allow file edits under CLI policy. Interactive approvals are unavailable.',
+              'Keep successful edits under CLI policy. Interactive approvals are unavailable.',
           },
         ]
       : modes.filter((entry) => entry.id !== 'auto' || a.state()?.harness === 'codex');

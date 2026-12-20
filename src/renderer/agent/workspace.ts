@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from 'solid-js';
 import {
   defaultAgentSettings,
+  isCli,
   type AgentSettings,
   type AgentWorkspaceContext,
   type AgentCommand,
@@ -334,6 +335,10 @@ export function createAgentWorkspace(
     return false;
   }
   async function send() {
+    if (state()?.running && isCli(state()!.harness)) {
+      report('Wait for this CLI request to finish or stop it. Your next message is saved.');
+      return;
+    }
     if (state()?.running) return sendFollowUp();
     const projectId = projects.project()?.id,
       prompt = draft().trim(),

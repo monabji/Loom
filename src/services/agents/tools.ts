@@ -1,3 +1,4 @@
+import { agentCreatePath, agentFolders } from '../../domain/agentFileLayout';
 import { createServer, type Server } from 'node:http';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
@@ -41,6 +42,7 @@ const toolInput = z.discriminatedUnion('name', [
       arguments: z
         .object({
           path: paperPath,
+          exactPath: z.boolean().optional(),
           text: z
             .string()
             .max(16000)
@@ -72,6 +74,8 @@ const pathProperty = {
 /** Small stateless Streamable HTTP MCP surface; never an agent execution loop. */
 export class AgentTools {
   private server: Server | null = null;
+  authorizeCall?: (name: string) => boolean;
+  askAuthor?: (question: string) => Promise<string>;
   private mutationQueue: Promise<unknown> = Promise.resolve();
   readonly token = randomBytes(32).toString('hex');
   url = '';
@@ -122,12 +126,14 @@ export class AgentTools {
           throw new Error('Save or resolve the paper before changing files or building.');
         if (input.name === 'paper_structure') return projectStructure(context);
         if (input.name === 'build_pdf') return this.builds.request(this.projectId, false);
-        if (input.name === 'paper_create_file')
-          await this.projects.agentCreateFile(
-            this.projectId,
-            input.arguments.path,
-            input.arguments.text,
-          );
+        let createdPath: string | undefined;
+        if (input.name === 'paper_create_file') {
+          const { path, text, exactPath } = input.arguments;
+          createdPath = exactPath
+            ? path
+            : paperPath.parse(agentCreatePath(context.snapshot, path, text));
+          await this.projects.agentCreateFile(this.projectId, createdPath, text);
+        }
         if (input.name === 'paper_set_main')
           await this.projects.agentSetRoot(this.projectId, input.arguments.path);
         if (input.name === 'paper_move_file' || input.name === 'paper_delete_file') {
@@ -146,6 +152,10 @@ export class AgentTools {
         await this.projects.refresh();
         context = this.projects.buildContext(this.projectId);
         return {
+          ...(createdPath ? { createdPath } : {}),
+          ...(input.name === 'paper_files'
+            ? { suggestedFolders: agentFolders(context.snapshot) }
+            : {}),
           saved: context.snapshot.files.every(isSourceSaved),
           revision: context.snapshot.sourceRevision,
           mainDocument:
@@ -219,6 +229,21 @@ export class AgentTools {
         else if (call.method === 'tools/list')
           result = {
             tools: [
+              ...(this.askAuthor
+                ? [
+                    {
+                      name: 'ask_author',
+                      description:
+                        'Ask the author one question and wait for a reply before proceeding.',
+                      inputSchema: {
+                        type: 'object',
+                        properties: { question: { type: 'string', maxLength: 1000 } },
+                        required: ['question'],
+                        additionalProperties: false,
+                      },
+                    },
+                  ]
+                : []),
               {
                 name: 'paper_structure',
                 description: 'Inspect sections and source locations in the open paper.',
@@ -252,10 +277,18 @@ export class AgentTools {
               {
                 name: 'paper_create_file',
                 description:
-                  'Create a new UTF-8 file, including parent folders, without overwriting existing bytes. Saves current author work first; the turn checkpoint and change review remain available.',
+                  'Create a new UTF-8 file without overwriting. Bare filenames are organized by purpose. Use the returned createdPath for references. Explicit subfolders are preserved. Saves current author work first; the turn checkpoint and change review remain available.',
                 inputSchema: {
                   type: 'object',
-                  properties: { path: pathProperty, text: { type: 'string', maxLength: 16000 } },
+                  properties: {
+                    path: pathProperty,
+                    exactPath: {
+                      type: 'boolean',
+                      description:
+                        'Keep a root path explicitly requested by the author or required by existing references.',
+                    },
+                    text: { type: 'string', maxLength: 16000 },
+                  },
                   required: ['path'],
                   additionalProperties: false,
                 },
@@ -310,8 +343,20 @@ export class AgentTools {
               ? { ...(call.params as Record<string, unknown>) }
               : {};
           delete params._meta;
-          const p = toolInput.parse(params);
-          const value = await this.callTool(p);
+          if (
+            this.authorizeCall &&
+            (typeof params.name !== 'string' || !this.authorizeCall(params.name))
+          )
+            throw new Error('This tool is unavailable for the current request.');
+          const value =
+            params.name === 'ask_author' && this.askAuthor
+              ? await this.askAuthor(
+                  z
+                    .object({ question: z.string().trim().min(1).max(1000) })
+                    .strict()
+                    .parse(params.arguments).question,
+                )
+              : await this.callTool(toolInput.parse(params));
           result = { content: [{ type: 'text', text: JSON.stringify(value) }] };
         } else {
           res.writeHead(200, { 'Content-Type': 'application/json' }).end(

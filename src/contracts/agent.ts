@@ -84,7 +84,7 @@ export const agentChangeSchema = z
     after: z.string().max(200000).nullable(),
     kind: z.enum(['created', 'modified', 'deleted']),
     binary: z.boolean(),
-    review: z.enum(['pending', 'kept', 'reverted']),
+    review: z.enum(['pending', 'auto-kept', 'kept', 'reverted']),
     humanTouched: z.boolean(),
     diffLimited: z.boolean().optional(),
     diff: z

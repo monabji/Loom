@@ -291,7 +291,11 @@ it('passes earlier public conversation context to the newly selected harness wit
     },
     projects: {
       run: async (f: () => unknown) => f(),
-      buildContext: () => ({ root: '/paper', snapshot: { name: 'Synthetic' }, files: [] }),
+      buildContext: () => ({
+        root: '/paper',
+        snapshot: { name: 'Synthetic', files: [] },
+        files: [],
+      }),
       store: { set: vi.fn() },
     },
   });
@@ -358,7 +362,7 @@ it('sends text and binary data references from the paper and rejects unknown bin
     },
     projects: {
       run: async (f: () => unknown) => f(),
-      buildContext: () => ({ root: '/paper', snapshot: { name: 'Synthetic' }, files }),
+      buildContext: () => ({ root: '/paper', snapshot: { name: 'Synthetic', files }, files }),
       store: { set: vi.fn() },
     },
   });

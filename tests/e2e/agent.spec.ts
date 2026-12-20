@@ -354,7 +354,17 @@ test.beforeEach(async () => {
           text: body.text,
           metadata: body.metadata,
         });
-        if (String(body.text).includes('partial operation')) {
+        if (String(body.text).includes('history revision')) {
+          const n = s.messages.length;
+          await writeFile(
+            join(root, 'main.tex'),
+            source.replace('Original sentence.', 'Revision ' + n + '.'),
+          );
+          s.active = false;
+          s.outcome = 'succeeded';
+          s.time.idle = Date.now();
+          s.messages.push({ id: 'history-idle-' + n, type: 'idle', outcome: 'succeeded' });
+        } else if (String(body.text).includes('partial operation')) {
           await writeFile(
             join(root, 'main.tex'),
             String(body.text).includes('multiple changes')
@@ -635,6 +645,8 @@ test('real Electron agent flow: context, permissions, retained questions, stream
   await page.keyboard.type('% New author note.\n');
   await page.keyboard.press('Control+s');
   await expect.poll(() => readFile(join(root, 'main.tex'), 'utf8')).toContain('New author note');
+  await expect(page.getByText('Auto-accepted edits in 1 file · View or undo')).toBeVisible();
+  await page.getByText('Auto-accepted edits in 1 file · View or undo').click();
   await page.getByRole('button', { name: 'Review main.tex', exact: true }).click();
   const review = page.getByRole('region', { name: 'Changes in main.tex', exact: true });
   await expect(review.locator('.diff-removed')).toContainText('Original sentence.');
@@ -1161,6 +1173,26 @@ test('a pending attachment picker blocks a project switch until selection comple
     join(root, 'main.tex'),
   );
   await expect(page.getByRole('button', { name: 'Remove attached file main.tex' })).toBeVisible();
+});
+
+test('Shift+Enter keeps a multiline research draft and Enter sends it once', async () => {
+  await connect();
+  const input = page.getByRole('textbox', { name: 'Ask about your paper' });
+  const prompts = () => requestBodies.filter((entry) => entry.path.endsWith('/prompt'));
+  const first = 'Compare the two cohorts in Table 2.';
+  const second = 'Flag any missing confidence intervals.';
+  await input.fill(first);
+  await input.press('Shift+Enter');
+  await page.keyboard.insertText(second);
+  const draft = [first, second].join('\n');
+  await expect(input).toHaveValue(draft);
+  await input.dispatchEvent('keydown', { key: 'Enter', isComposing: true });
+  await expect(input).toHaveValue(draft);
+  expect(prompts()).toHaveLength(0);
+  await input.press('Enter');
+  await expect.poll(prompts).toHaveLength(1);
+  expect(prompts()[0].body.text).toContain(draft);
+  await expect(input).toHaveValue('');
 });
 
 test('image attachment explains unsupported model and preserves the draft at a small size', async () => {
@@ -2361,14 +2393,9 @@ test('authorized live native agent creates LaTeX files, compiles and safely reve
   await dialog.getByRole('button', { name: 'Close dialog' }).click();
   await page.getByRole('button', { name: 'Choose agent model', exact: true }).click();
   const models = page.getByRole('dialog', { name: 'Choose agent model', exact: true });
-  await models
-    .getByRole('textbox', { name: 'Search models' })
-    .fill(codex ? 'gpt-6.1-sol' : 'Big Pickle');
-  await models
-    .locator('[data-choice]')
-    .filter({ hasText: codex ? /gpt-6.1-sol/i : 'Big Pickle' })
-    .first()
-    .click();
+  const modelName = codex ? 'gpt-6.1-sol' : (process.env.LOOM_OPENCODE_MODEL ?? 'Big Pickle');
+  await models.getByRole('textbox', { name: 'Search models' }).fill(modelName);
+  await models.locator('[data-choice]').filter({ hasText: modelName }).first().click();
   await page
     .getByRole('textbox', { name: 'Ask about your paper' })
     .fill(
@@ -2378,7 +2405,7 @@ test('authorized live native agent creates LaTeX files, compiles and safely reve
   const limit = Date.now() + 110_000;
   while (Date.now() < limit) {
     const permission = page.getByRole('button', { name: 'Allow once', exact: true });
-    if (await permission.isVisible()) await permission.click();
+    await expect(permission).not.toBeVisible();
     if (
       (await readFile(join(root, 'sections/notes.tex'), 'utf8').catch(() => '')).includes(
         'reproducible research',
@@ -2392,14 +2419,12 @@ test('authorized live native agent creates LaTeX files, compiles and safely reve
     .poll(() => readFile(join(root, 'sections/notes.tex'), 'utf8'))
     .toContain('reproducible research');
   await expect(page.getByRole('button', { name: 'Send to agent', exact: true })).toBeVisible();
-  await page
-    .getByRole('main', { name: 'Source workspace' })
-    .getByRole('button', { name: 'Create PDF', exact: true })
-    .click();
+  // Successful source edits automatically schedule a build.
   await expect(page.locator('.pdf-sheet canvas')).toBeVisible({ timeout: 25_000 });
   await expect(page.locator('.pdf-sheet')).toContainText(
     'Clear writing supports reproducible research.',
   );
+  await page.getByText('Auto-accepted edits in 2 files · View or undo').click();
   await page.getByRole('button', { name: 'Review sections/notes.tex', exact: true }).click();
   const review = page.getByRole('region', { name: 'Changes in sections/notes.tex', exact: true });
   await expect(review.locator('.agent-diff-lines')).toContainText(
@@ -2482,4 +2507,20 @@ Third page original.
     path: resolve('artifacts/agent-change-page-three.png'),
     animations: 'disabled',
   });
+});
+
+test('older auto-accepted changes remain reviewable after another edit to the same file', async () => {
+  await connect();
+  const input = page.getByRole('textbox', { name: 'Ask about your paper' });
+  await input.fill('First history revision');
+  await input.press('Enter');
+  await expect(page.getByText('Auto-accepted edits in 1 file · View or undo')).toBeVisible();
+  await input.fill('Second history revision');
+  await input.press('Enter');
+  await page.getByText('Auto-accepted edit history · 2 changes · View or undo').click();
+  const reviews = page.getByRole('button', { name: 'Review main.tex', exact: true });
+  await expect(reviews).toHaveCount(2);
+  await reviews.last().click();
+  await expect(page.locator('.diff-removed')).toContainText('Original sentence.');
+  await expect(page.locator('.diff-added')).toContainText('Revision 1.');
 });

@@ -17,11 +17,19 @@ export function boundedOutput(value: string, limit = 140000): string {
 const supervisor = `
 const {spawn}=require('node:child_process');
 const {Socket}=require('node:net');
+const owner=new Socket({fd:3,readable:true,writable:false});
+// For one-shot agents, wait for durable PID registration before running any CLI code.
+if(process.env.LOOM_WAIT_FOR_OWNER==='1'){
+  owner.once('data',start);
+  owner.on('end',()=>owner.destroy());
+  owner.on('error',()=>owner.destroy());
+}else start();
+function start(){
+delete process.env.LOOM_WAIT_FOR_OWNER;
 const child=spawn(process.argv[1],process.argv.slice(2),{stdio:['pipe','pipe','pipe'],detached:process.platform!=='win32',windowsHide:true});
 let ending=false;
 function kill(signal){try{if(process.platform==='win32')child.kill(signal);else process.kill(-child.pid,signal)}catch{}}
 function stop(){if(ending)return;ending=true;if(process.platform==='win32'){try{spawn('taskkill',['/PID',String(child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'}).on('error',()=>{})}catch{}}kill('SIGTERM');setTimeout(()=>kill('SIGKILL'),500).unref()}
-const owner=new Socket({fd:3,readable:true,writable:false});
 owner.on('end',stop);owner.on('error',stop);owner.resume();
 child.stdin.on('error',stop);
 process.stdout.on('error',stop);process.stderr.on('error',stop);
@@ -31,6 +39,7 @@ child.on('error',e=>{process.stderr.write(e.message);process.exit(127)});
 // Descendants can keep inherited output pipes open, preventing close.
 child.once('exit',()=>kill('SIGKILL'));
 child.on('close',code=>{process.exitCode=code===null?130:code;owner.destroy();process.stdin.destroy()});
+}
 `;
 export function spawnOwnedTool(
   executable: string,
@@ -41,6 +50,7 @@ export function spawnOwnedTool(
   const environment: NodeJS.ProcessEnv = {
     ...process.env,
     LOOM_PIPE_INPUT: undefined,
+    LOOM_WAIT_FOR_OWNER: undefined,
     ...env,
     ELECTRON_RUN_AS_NODE: '1',
   };
@@ -62,6 +72,8 @@ export function runTool(
     timeoutMs?: number;
     maxOutputBytes?: number;
     env?: NodeJS.ProcessEnv;
+    registerSupervisor?: (pid: number) => void;
+    onStdout?: (chunk: string) => void;
     onOutput?: (chunk: string) => void;
   } = {},
 ): Promise<{ code: number; output: string; stdout: string; stderr: string }> {
@@ -70,12 +82,27 @@ export function runTool(
       reject(new Error('Operation cancelled.'));
       return;
     }
-    const child = spawnOwnedTool(
-      executable,
-      args,
-      options.cwd,
-      options.input === undefined ? options.env : { ...options.env, LOOM_PIPE_INPUT: '1' },
-    );
+    const child = spawnOwnedTool(executable, args, options.cwd, {
+      ...options.env,
+      LOOM_PIPE_INPUT: options.input === undefined ? undefined : '1',
+      LOOM_WAIT_FOR_OWNER: options.registerSupervisor ? '1' : undefined,
+    });
+    if (options.registerSupervisor) {
+      const owner = child.stdio[3];
+      child.once('error', reject);
+      owner?.on('error', () => {});
+      try {
+        if (!child.pid || !owner || !('write' in owner))
+          throw new Error('Agent supervisor unavailable.');
+        options.registerSupervisor(child.pid);
+        owner.write('start');
+      } catch (error) {
+        owner?.destroy();
+        child.stdin.destroy();
+        reject(error);
+        return;
+      }
+    }
     if (options.input !== undefined) {
       child.stdin.on('error', () => {});
       child.stdin.end(options.input);
@@ -92,6 +119,8 @@ export function runTool(
       else stderr = boundedOutput(stderr + text, limit);
       options.onOutput?.(text);
     };
+    child.stdout.setEncoding('utf8');
+    if (options.onStdout) child.stdout.on('data', options.onStdout);
     child.stdout.on('data', append('stdout'));
     child.stderr.on('data', append('stderr'));
     const cancel = () =>
@@ -160,15 +189,26 @@ function latexDirectories(options: LatexEnvironmentOptions = {}) {
             bundled,
             'TinyTeX',
             'bin',
-            process.platform === 'win32' ? 'windows' : 'x86_64-linux',
+            process.platform === 'darwin'
+              ? 'universal-darwin'
+              : process.platform === 'win32'
+                ? 'windows'
+                : 'x86_64-linux',
           ),
           bundled,
         ]
       : [];
   const fallback =
-    process.platform === 'linux' && process.arch === 'x64'
-      ? [join(home, '.TinyTeX/bin/x86_64-linux'), join(home, '.local/share/loom/bin')]
-      : [];
+    process.platform === 'darwin'
+      ? [
+          '/Library/TeX/texbin',
+          join(home, 'Library/TinyTeX/bin/universal-darwin'),
+          '/opt/homebrew/bin',
+          '/usr/local/bin',
+        ]
+      : process.platform === 'linux' && process.arch === 'x64'
+        ? [join(home, '.TinyTeX/bin/x86_64-linux'), join(home, '.local/share/loom/bin')]
+        : [];
   return [
     ...new Set(
       (override !== undefined

@@ -20,6 +20,7 @@ type RecordTurn = {
   human: string[];
   unsettled?: boolean;
   external?: boolean;
+  autoAccept?: boolean;
   supervisorPid?: number;
 };
 export function decodeText(bytes: Buffer | null): string | null {
@@ -66,6 +67,7 @@ export class AgentChanges {
                 human: z.array(relativePath),
                 unsettled: z.boolean().optional(),
                 external: z.boolean().optional(),
+                autoAccept: z.boolean().optional(),
                 supervisorPid: z.number().int().positive().optional(),
               })
               .strict(),
@@ -127,14 +129,19 @@ export class AgentChanges {
     sessionId: string,
     revision: string,
     external = false,
-    supervisorPid?: number,
+    supervisorPid?: number | 'on-submit',
     conversationId?: string,
     imagePaths: string[] = [],
     knownMessageIds: string[] = [],
     attachmentPaths: string[] = imagePaths,
+    autoAccept = false,
   ) {
     if (this.unsettled()) throw new Error('Recover the previous request before starting another.');
-    if (!external && (!supervisorPid || !Number.isSafeInteger(supervisorPid) || supervisorPid <= 1))
+    if (
+      !external &&
+      supervisorPid !== 'on-submit' &&
+      (!supervisorPid || !Number.isSafeInteger(supervisorPid) || supervisorPid <= 1)
+    )
       throw new Error('The agent process cannot be tracked safely. Reconnect before sending.');
     if (this.turns.length >= 100) {
       // Evict the oldest reviewed turn rather than permanently locking the
@@ -194,12 +201,28 @@ export class AgentChanges {
       after: {},
       human: [],
       unsettled: true,
+      autoAccept,
       external,
-      supervisorPid,
+      supervisorPid: supervisorPid === 'on-submit' ? undefined : supervisorPid,
     };
     this.turns.unshift(turn);
-    this.persist();
+    // No native request exists until the gated supervisor is registered.
+    if (supervisorPid !== 'on-submit') this.persist();
     return turn;
+  }
+  registerSupervisor(turnId: string, pid: number) {
+    const turn = this.running();
+    if (
+      !turn ||
+      turn.view.id !== turnId ||
+      turn.external ||
+      turn.supervisorPid ||
+      !Number.isSafeInteger(pid) ||
+      pid <= 1
+    )
+      throw new Error('Cannot register the agent process for this request.');
+    turn.supervisorPid = pid;
+    this.persist();
   }
   linkSubmittedAttachments(messages: { id: string; role: string }[], sessionId: string) {
     const unlinked = this.turns
@@ -346,6 +369,10 @@ export class AgentChanges {
     if (!turn) return;
     await this.observe(turn);
     turn.view.status = status;
+    if (status === 'succeeded' && turn.autoAccept) {
+      for (const change of turn.view.changes)
+        if (!change.humanTouched && change.kind !== 'deleted') change.review = 'auto-kept';
+    }
     turn.view.resultRevision = this.projects.snapshot().sourceRevision;
     if (!messageMayExist) turn.view.messageAssociationResolved = true;
     turn.unsettled = false;
@@ -408,7 +435,11 @@ export class AgentChanges {
       throw new Error('Reconnect and stop the request before reviewing its changes.');
     const turn = this.turns.find((t) => t.view.id === turnId),
       change = turn?.view.changes.find((c) => c.path === path);
-    if (!turn || !change || change.review !== 'pending')
+    if (
+      !turn ||
+      !change ||
+      (change.review !== 'pending' && !(change.review === 'auto-kept' && action === 'revert'))
+    )
       throw new Error('This change has already been reviewed.');
     if (action === 'keep') {
       change.review = 'kept';

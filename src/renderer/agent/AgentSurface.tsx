@@ -14,7 +14,7 @@ import { ProviderLogo, providerName } from '../ui/ProviderLogo';
 import { type AgentWorkspace } from './workspace';
 import { AgentChatMenus } from './AgentMenus';
 import { imageMime } from '../../domain/images';
-import type { AgentMessage, AgentTurn } from '../../contracts/agent';
+import { isCli, type AgentMessage, type AgentTurn } from '../../contracts/agent';
 import { AgentAttachmentCard } from './AgentAttachmentCard';
 export { AgentConnections } from './AgentConnections';
 
@@ -387,6 +387,32 @@ export function AgentConversation(props: { agent: AgentWorkspace; onNewChat: () 
           turn.status !== 'running',
       ),
   );
+  const [now, setNow] = createSignal(Date.now());
+  const cliRunning = createMemo(() => !!a.state()?.running && isCli(a.state()!.harness));
+  createEffect(() => {
+    if (!cliRunning()) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    onCleanup(() => clearInterval(timer));
+  });
+  const activity = () => {
+    const state = a.state();
+    if (!state || !isCli(state.harness)) return 'Thinking';
+    const turn = state.turns.find((t) => t.status === 'running');
+    const seconds =
+      Math.max(0, Math.floor((now() - Date.parse(turn?.startedAt ?? '')) / 1000)) || 0;
+    return (
+      providerName(state.harness) +
+      ' working · ' +
+      seconds +
+      's' +
+      (turn?.changes.length
+        ? ' · ' +
+          turn.changes.length +
+          (turn.changes.length === 1 ? ' file changed' : ' files changed')
+        : '')
+    );
+  };
   let scroller!: HTMLDivElement;
   const [copyError, setCopyError] = createSignal('');
   const [copiedMessage, setCopiedMessage] = createSignal('');
@@ -586,7 +612,7 @@ export function AgentConversation(props: { agent: AgentWorkspace; onNewChat: () 
                 ? 'Waiting for your permission'
                 : a.state()?.questions.length
                   ? 'Waiting for your answer'
-                  : 'Thinking'}
+                  : activity()}
               <Show when={!a.state()?.permissions.length && !a.state()?.questions.length}>
                 <span class="agent-activity-dots" aria-hidden="true">
                   <span />
@@ -1107,7 +1133,9 @@ export function AgentComposer(props: {
           title="Paste an image to add it to this paper and attach it"
           placeholder={
             running()
-              ? 'Send a follow-up…'
+              ? isCli(a.state()?.harness ?? 'codex')
+                ? 'Draft your next message while the CLI works…'
+                : 'Send a follow-up…'
               : a.projects.project()
                 ? 'Ask anything'
                 : 'Open a paper to work with an agent…'
@@ -1126,7 +1154,7 @@ export function AgentComposer(props: {
             }
           }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) {
+            if (e.key === 'Enter' && !e.shiftKey && !e.altKey && !e.isComposing) {
               e.preventDefault();
               void a.send();
             }
@@ -1181,7 +1209,8 @@ export function AgentComposer(props: {
               !a.draft().trim() ||
               a.state()?.sessionUnavailable ||
               (running()
-                ? !a.state()?.turns.some((t) => t.status === 'running')
+                ? isCli(a.state()?.harness ?? 'codex') ||
+                  !a.state()?.turns.some((t) => t.status === 'running')
                 : !a.model() ||
                   (a.attachments().some((path) => imageMime(path)) && !a.model()?.images))
             }
@@ -1191,7 +1220,7 @@ export function AgentComposer(props: {
             title={
               a.state()?.connection === 'interrupted'
                 ? 'Reconnect the agent before continuing'
-                : 'Send · Ctrl Enter'
+                : 'Enter to send · Shift+Enter for a new line'
             }
             onClick={() => void a.send()}
           >
@@ -1242,7 +1271,9 @@ export function AgentComposer(props: {
                       : running()
                         ? 'Agent working'
                         : ready()
-                          ? 'Agent connected'
+                          ? isCli(a.state()!.harness)
+                            ? providerName(a.state()!.harness) + ' CLI ready'
+                            : 'Agent connected'
                           : 'Agent disconnected'}
         </span>
       </div>

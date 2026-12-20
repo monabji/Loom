@@ -31,6 +31,18 @@ export function AgentChanges(props: {
 }) {
   const a = props.agent;
   const entries = createMemo(() => pendingChanges(a));
+  const accepted = createMemo(() => {
+    const state = a.state();
+    return (
+      state?.turns
+        .filter((t) => t.conversationId === state.sessionId)
+        .flatMap((turn) =>
+          turn.changes
+            .filter((c) => c.review === 'auto-kept')
+            .map((c) => ({ turnId: turn.id, path: c.path, startedAt: turn.startedAt })),
+        ) ?? []
+    );
+  });
   const projectIdentity = createMemo(() => a.projects.project()?.id);
   createEffect(() => {
     projectIdentity();
@@ -67,6 +79,38 @@ export function AgentChanges(props: {
       .reverse();
   return (
     <>
+      <Show when={accepted().length}>
+        <details class="agent-merge-card">
+          <summary class="agent-merge-heading">
+            {new Set(accepted().map((c) => c.turnId)).size > 1 ? (
+              'Auto-accepted edit history · ' + accepted().length + ' changes'
+            ) : (
+              <>
+                Auto-accepted edits in {accepted().length}{' '}
+                {accepted().length === 1 ? 'file' : 'files'}
+              </>
+            )}{' '}
+            · View or undo
+          </summary>
+          <Show when={props.onPreview && !entries().length}>
+            <button class="text-button" onClick={() => props.onPreview?.()}>
+              View change in PDF
+            </button>
+          </Show>
+          <For each={accepted()}>
+            {(target) => (
+              <div class="agent-merge-file">
+                <time dateTime={target.startedAt}>
+                  {new Date(target.startedAt).toLocaleString()}
+                </time>
+                <button class="text-button" onClick={() => props.onSelect(target)}>
+                  Review {target.path}
+                </button>
+              </div>
+            )}
+          </For>
+        </details>
+      </Show>
       <Show when={entries().length}>
         <section class="agent-merge-card" aria-label="Merge Changes" aria-busy={working()}>
           <div class="agent-merge-heading">
@@ -248,8 +292,13 @@ export function AgentDiff(props: {
         <span title={props.change.path}>
           {props.change.path}{' '}
           <small>
-            · {props.change.review === 'pending' ? 'Needs review' : props.change.review} · saved
-            changes
+            ·{' '}
+            {props.change.review === 'pending'
+              ? 'Needs review'
+              : props.change.review === 'auto-kept'
+                ? 'Auto-accepted'
+                : props.change.review}{' '}
+            · saved changes
           </small>
         </span>
         <div>
@@ -278,7 +327,9 @@ export function AgentDiff(props: {
             icon="close"
             label="Undo file changes"
             disabled={
-              props.disabled || props.change.humanTouched || props.change.review !== 'pending'
+              props.disabled ||
+              props.change.humanTouched ||
+              !['pending', 'auto-kept'].includes(props.change.review)
             }
             onClick={props.onUndo}
           />

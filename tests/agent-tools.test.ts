@@ -148,7 +148,7 @@ it('rejects credential paths and hides sensitive files from paper listings', asy
     await writeFile(join(root, 'secrets', 'fake.tex'), '\\documentclass{article}');
     const listed = JSON.parse((await call('paper_files')).content[0].text);
     const paths = listed.files.map((file: { path: string }) => file.path);
-    expect(paths).toContain('notes.tex');
+    expect(paths).toContain('sections/notes.tex');
     expect(paths).toContain('.env.example');
     expect(paths).not.toContain('.env');
     expect(listed.mainCandidates).not.toContain('secrets/fake.tex');

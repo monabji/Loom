@@ -284,3 +284,33 @@ it('refuses unknown recovery metadata versions without overwriting stored checkp
   await expect(next.bind(id)).rejects.toThrow('incompatible');
   expect(store.get('agent-turns:' + id)).toBe(value);
 });
+
+it('leaves deletions, concurrent author edits and partial work for review in auto-accept mode', async () => {
+  const start = () =>
+    changes.begin(
+      'session',
+      projects.snapshot().sourceRevision!,
+      false,
+      2147483647,
+      'chat',
+      [],
+      [],
+      [],
+      true,
+    );
+  await start();
+  projects.onHumanWrite?.('main.tex');
+  await writeFile(join(root, 'main.tex'), 'author and agent');
+  await changes.finish('succeeded');
+  expect(changes.views()[0].changes[0].review).toBe('pending');
+  await projects.refresh();
+  await start();
+  await writeFile(join(root, 'main.tex'), 'unfinished');
+  await changes.finish('failed');
+  expect(changes.views()[0].changes[0].review).toBe('pending');
+  await projects.refresh();
+  await start();
+  await rm(join(root, 'main.tex'));
+  await changes.finish('succeeded');
+  expect(changes.views()[0].changes[0].review).toBe('pending');
+});

@@ -8,6 +8,7 @@ import {
   projectCommandSchema,
   projectChoiceSchema,
 } from '../contracts/project';
+import { sampleForChoice } from '../contracts/samples';
 import {
   app,
   shell,
@@ -1092,24 +1093,16 @@ if (!locked) {
           if (!location) return failure('INVALID_REQUEST', 'Open a paper first.', false);
           return service.project({ type: 'native-main-folder', projectId: location.projectId });
         }
-        const samples: Record<string, [string, string]> = {
-          sample: ['multi-file', 'Sample paper'],
-          'sample-biber': ['biber', 'References with Biber'],
-          'sample-bibtex': ['bibtex', 'References with BibTeX'],
-          'sample-ambiguous': ['ambiguous', 'Choose a paper'],
-          'sample-broken': ['broken', 'Practice fixing an error'],
-          'sample-missing-package': ['missing-package', 'Missing package example'],
-        };
-        const sample = samples[choice.data];
+        const sample = sampleForChoice(choice.data);
         if (sample)
           return service.project({
             type: 'native-sample',
             path: join(
               app.isPackaged ? process.resourcesPath : join(__dirname, '../..'),
               'examples/phase-3',
-              sample[0],
+              sample.folder,
             ),
-            destination: join(app.getPath('userData'), 'sample-papers', sample[1]),
+            destination: join(app.getPath('userData'), 'sample-papers', sample.title),
           });
         if (choice.data === 'create') {
           const selected = await dialog.showSaveDialog(window!, {

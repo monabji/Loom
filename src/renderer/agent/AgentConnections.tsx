@@ -300,7 +300,9 @@ export function AgentConnections(props: {
                           ? 'Sign-in required'
                           : provider()?.auth === 'available'
                             ? 'Account configured'
-                            : 'Connected to this paper'
+                            : isCli(selected())
+                              ? 'CLI ready · access unverified'
+                              : 'Connected to this paper'
                         : interrupted()
                           ? 'Connection interrupted'
                           : !provider() || provider()?.version === 'Not checked'
@@ -349,8 +351,12 @@ export function AgentConnections(props: {
                   <summary>Data and file access</summary>
                   <p>
                     <Show when={isCli(selected())}>
-                      Runs the CLI’s default model without interactive approvals or Loom MCP. Recent
-                      chat messages accompany each request.{' '}
+                      Runs without interactive command approvals.{' '}
+                      {selected() === 'pi' || selected() === 'claude'
+                        ? 'Loom paper tools and author questions are available.'
+                        : 'Paper tools are unavailable for this CLI.'}{' '}
+                      Each request includes up to 12 recent messages (24,000 characters). Reattach
+                      older context when needed.{' '}
                     </Show>
                     Your request, selected attachments, and files the harness reads are sent to its
                     configured model. The harness acts with its own permissions, which may include

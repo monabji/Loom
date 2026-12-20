@@ -13,6 +13,26 @@ import { OpenCodeClassicAdapter } from './opencode-classic';
 import { openCodeExecution } from './evidence';
 import { agentRequestError, AgentRequestError } from './request-error';
 
+// Only the Loom-owned server registers these project-scoped tools. Never
+// authorize a matching name on an arbitrary attached server.
+export function editActions(ownership: HarnessAdapter['ownership'], prefix: string) {
+  const actions = ['edit', 'write'];
+  if (ownership === 'loom') {
+    for (const tool of [
+      'paper_structure',
+      'paper_save',
+      'paper_files',
+      'paper_diagnostics',
+      'paper_create_file',
+      'paper_move_file',
+      'build_pdf',
+      'pdf_status',
+    ])
+      actions.push(prefix + '_' + tool);
+  }
+  return actions;
+}
+
 function authRejected(error: unknown) {
   return error instanceof AgentRequestError && (error.status === 401 || error.status === 403);
 }
@@ -66,6 +86,7 @@ export interface HarnessAdapter {
     model: AgentModel,
     files: string[],
     settings?: AgentSettings,
+    registerSupervisor?: (pid: number) => void,
   ): Promise<void>;
   steer(sessionId: string, text: string): Promise<void>;
   interrupt(sessionId: string): Promise<void>;
@@ -394,7 +415,7 @@ export class OpenCodeAdapter implements HarnessAdapter {
               { action: 'grep', resource: '*', effect: 'ask' },
               ...(settings.permissionMode === 'auto-accept-edits' ||
               settings.permissionMode === 'auto'
-                ? ['edit', 'write'].map((action) => ({
+                ? editActions(this.ownership, 'loom-paper').map((action) => ({
                     action,
                     resource: '*',
                     effect: 'allow',

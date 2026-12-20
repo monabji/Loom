@@ -182,3 +182,54 @@ it('leaves legacy ownership ambiguous and rejects unknown reconnect metadata wit
     await f.cleanup();
   }
 });
+
+it('keeps an inactive connection from calling paper tools during another agent’s turn', async () => {
+  const f = await fixture();
+  try {
+    const agents = await f.start();
+    const projectId = f.project.id;
+    await agents.command({ type: 'connect', projectId, harness: 'codex' });
+    const old = f.owned.mock.calls[0][1]!;
+    const model = {
+      id: 'fixture',
+      providerId: 'fixture',
+      name: 'Test model',
+      tools: true,
+      images: false,
+    };
+    const adapter = {
+      ...f.adapter,
+      supervisorPid: process.pid,
+      models: async () => [model],
+      submit: vi.fn(),
+      active: vi.fn(async () => true),
+    };
+    vi.spyOn(OpenCodeAdapter, 'owned').mockResolvedValue(adapter as unknown as OpenCodeAdapter);
+    await agents.command({ type: 'connect', projectId, harness: 'opencode' });
+    const chat = await agents.command({ type: 'session', projectId });
+    await agents.command({
+      type: 'send',
+      projectId,
+      sessionId: chat.sessionId!,
+      model,
+      prompt: 'Inspect the paper.',
+      selection: null,
+      attachments: [],
+      revision: f.project.sourceRevision!,
+    });
+    const result = await fetch(old.url, {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + old.token },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'paper_files', arguments: {} },
+      }),
+    });
+    expect((await result.json()).result).toMatchObject({ isError: true });
+    adapter.active.mockResolvedValue(false);
+  } finally {
+    await f.cleanup();
+  }
+});

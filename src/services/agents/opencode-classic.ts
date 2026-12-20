@@ -9,7 +9,14 @@ import { agentRequestError } from './request-error';
 import type { AgentMessage, AgentModel, AgentSettings } from '../../contracts/agent';
 import type { spawnOwnedTool } from '../latex/tools';
 import { displayVersion } from './runtime';
-import { list, object, privateEndpoint, string, type HarnessAdapter } from './opencode';
+import {
+  editActions,
+  list,
+  object,
+  privateEndpoint,
+  string,
+  type HarnessAdapter,
+} from './opencode';
 
 const query = (directory: string) => '?directory=' + encodeURIComponent(directory);
 const sessionPath = (id: string) => '/session/' + encodeURIComponent(id);
@@ -240,7 +247,7 @@ export class OpenCodeClassicAdapter implements HarnessAdapter {
               // path, so it must not inherit the broad read allow.
               { permission: 'grep', pattern: '*', action: 'ask' },
               ...(mode === 'auto-accept-edits' || mode === 'auto'
-                ? ['edit', 'write'].map((permission) => ({
+                ? editActions(this.ownership, 'loom').map((permission) => ({
                     permission,
                     pattern: '*',
                     action: 'allow',

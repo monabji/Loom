@@ -124,8 +124,10 @@ it.skipIf(process.env.LOOM_AGENT_INFERENCE !== '1')(
       });
       const until = Date.now() + 120000;
       while (state.running && Date.now() < until) {
-        for (const p of state.permissions)
-          await agents.command({ type: 'permission', projectId, requestId: p.id, reply: 'once' });
+        expect(
+          state.permissions.map((p) => p.action),
+          'Auto-accept should cover the requested edit and Loom build',
+        ).toEqual([]);
         for (const q of state.questions)
           if (q.rejectable)
             await agents.command({
