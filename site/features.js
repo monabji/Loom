@@ -1,75 +1,45 @@
-const frame = document.querySelector('#frame');
-const play = document.querySelector('#play');
-const label = document.querySelector('#name');
+// Step captions for each clip: [seconds, text].
+const steps = {"themes": [[0, "Open Appearance"], [2.8, "Pick a palette, the workspace recolours"], [6, "Six palettes to write in"]], "preview": [[0, "Write in the source"], [4.7, "Pause, and the PDF rebuilds"], [8.6, "Double-click the PDF to find its source"]], "agents": [[0, "Select a sentence and ask for an edit"], [6, "Review the change as a diff"], [10.5, "Keep it, and write on"]], "studio": [[0, "Open Manuscript Studio"], [2.3, "See length and section balance"], [7.2, "Click a section to jump to its source"]], "verification": [[0, "Run a quality check"], [4, "An undefined reference shows up"], [5.6, "Jump to the line and fix the key"], [9, "Check again, the error is gone"]], "references": [[0, "Search arXiv from the editor"], [6, "Read the abstract"], [9, "Import and cite in one step"]], "history": [[0, "Name a checkpoint"], [4.0, "Keep writing"], [7.0, "Compare the changes"], [9.8, "Restore the earlier text"]]};
+
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-const palettes = ['Loom', 'Ocean', 'Grove', 'Ember', 'Iris', 'Rose'];
-const slides = ['Light', 'Dark'].flatMap(scheme => palettes.map(theme => ({
-  name: theme + ' / ' + scheme,
-  src: 'assets/' + (theme === 'Loom' ? 'loom' : 'loom-' + theme.toLowerCase())
-    + '-' + scheme.toLowerCase() + '.png',
-})));
-let current = 0;
-let request = 0;
-let playing = false;
-let timer;
-
-function playback(active) {
-  clearTimeout(timer);
-  playing = active;
-  play.textContent = active ? 'Ⅱ Pause' : '▷ Play';
-  frame.setAttribute('aria-label', active ? 'Pause theme tour' : 'Play theme tour');
-  if (!active) request++;
-}
-
-async function step(direction) {
-  const id = ++request;
-  const index = (current + direction + slides.length) % slides.length;
-  const slide = slides[index];
-  const image = new Image(1600, 1000);
-  image.src = slide.src;
-  image.alt = slide.name + ' workspace with LaTeX and a two-column paper';
-  try {
-    await image.decode();
-  } catch {
-    if (id === request) {
-      playback(false);
-      label.textContent = 'Image unavailable';
-    }
-    return;
-  }
-  if (id !== request) return;
-  current = index;
-  label.textContent = slide.name;
-  const previous = frame.lastElementChild;
-  frame.append(image);
-  if (!reduced.matches) {
-    const reveal = image.animate(
-      [{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }],
-      { duration: 620, easing: 'cubic-bezier(.65,0,.25,1)' }
-    );
-    await reveal.finished;
-  }
-  previous.remove();
-  if (id === request && playing) timer = setTimeout(() => step(1), 1800);
-}
-
-play.onclick = frame.onclick = () => {
-  playback(!playing);
-  if (playing) step(1);
-};
-document.querySelector('#previous').onclick = () => { playback(false); step(-1) };
-document.querySelector('#next').onclick = () => { playback(false); step(1) };
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) playback(false);
-});
-
 const choices = document.querySelectorAll('.choices button');
+const visible = () => document.querySelector('.tour section:not([hidden]) video');
+
+for (const video of document.querySelectorAll('.clip video')) {
+  const screen = video.closest('.screen');
+  const caption = video.closest('.clip').querySelector('figcaption');
+  const lines = steps[video.closest('section').id] ?? [];
+  const label = () =>
+    screen.setAttribute('aria-label', (video.paused ? 'Play' : 'Pause') + ' video: ' + video.getAttribute('aria-label'));
+  const narrate = () => {
+    const line = lines.findLast(([at]) => at <= video.currentTime + 0.05) ?? lines[0];
+    if (line && caption.textContent !== line[1]) caption.textContent = line[1];
+  };
+  video.onplay = video.onpause = label;
+  video.ontimeupdate = video.onseeked = narrate;
+  screen.onclick = () => (video.paused ? video.play().catch(() => {}) : video.pause());
+  label();
+  narrate();
+}
+
+function start() {
+  if (!reduced.matches && !document.hidden) visible().play().catch(() => {});
+}
+
 for (const choice of choices) {
   choice.onclick = () => {
-    playback(false);
+    visible().pause();
     for (const button of choices) {
       button.setAttribute('aria-pressed', String(button === choice));
       document.getElementById(button.getAttribute('aria-controls')).hidden = button !== choice;
     }
+    visible().currentTime = 0;
+    start();
   };
 }
+
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) visible().pause();
+  else start();
+});
+start();

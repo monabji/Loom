@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Common questions about Loom: price, accounts, LaTeX setup, existing papers, coauthors and supported computers.">
+<title>FAQ - Loom</title>
+<script>
+  try {
+    const saved = localStorage.getItem('loom-theme');
+    if (saved) document.documentElement.dataset.theme = saved;
+  } catch {}
+</script>
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="pages.css">
+<script defer src="track.js"></script>
+</head>
+<body>
+<nav class="document-nav" aria-label="Site navigation"><a href="index.html">← Loom</a></nav>
+<main class="document-main faq">
+  <h1>Questions</h1>
+  <dl>
+    <div>
+      <dt>Is Loom free?</dt>
+      <dd>Yes. Loom is open source under <a href="https://github.com/monabji/Loom/blob/main/LICENSE">GPL-3.0-or-later</a>. If you connect an agent, its provider may charge you or limit your use.</dd>
+    </div>
+    <div>
+      <dt>Do I need an account or an AI assistant?</dt>
+      <dd>No. There is no Loom account, and writing, building and checking work without an assistant.</dd>
+    </div>
+    <div>
+      <dt>Do I need to install TeX first?</dt>
+      <dd>The 1.2.0 Linux and Mac downloads include a basic TeX toolchain. Some papers need extra packages or tools such as Biber, which can mean installing a fuller TeX distribution.</dd>
+    </div>
+    <div>
+      <dt>Can I open a paper I already have?</dt>
+      <dd>Yes. Choose <strong>Open folder</strong>. Your <code>.tex</code> and <code>.bib</code> files stay ordinary files that other editors can open. <a href="https://github.com/monabji/Loom/blob/main/docs/EXIT-PATH.md">How to export and leave</a>.</dd>
+    </div>
+    <div>
+      <dt>Can my coauthor and I type at the same time?</dt>
+      <dd>No. Loom has no real-time collaboration. You can share work through Git, review changes and leave comments on the PDF.</dd>
+    </div>
+    <div>
+      <dt>Which computers does it run on?</dt>
+      <dd>x86-64 Linux, and macOS 13 or later on Apple silicon or Intel. The Mac build is a preview that is not signed or notarized by Apple. Windows is coming soon.</dd>
+    </div>
+  </dl>
+
+  <footer class="document-footer">
+    <a href="index.html">Home</a>
+    <a href="features.html">Features</a>
+    <a href="getting-started.html">Getting started</a>
+    <a href="privacy.html">Privacy</a>
+  </footer>
+</main>
+</body>
+</html>
