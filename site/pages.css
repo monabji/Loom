@@ -100,19 +100,3 @@
   .document-main th, .document-main td { padding: 8px 5px; overflow-wrap: anywhere }
 }
 .document-main #mac { scroll-margin-top: 80px }
-
-/* Questions, numbered like a bibliography. */
-.faq { width: min(100% - 40px, 1000px) }
-.faq dl { columns: 2; column-gap: 56px; margin: 36px 0 0; counter-reset: question }
-.faq dl > div { position: relative; break-inside: avoid; padding: 0 0 26px 46px; counter-increment: question }
-.faq dl > div::before { content: '[' counter(question) ']'; position: absolute; left: 0; color: var(--muted) }
-.faq dt { font-size: 20px; line-height: 1.4 }
-.faq dd { margin: 6px 0 0; color: var(--muted) }
-.faq dd :is(a, strong, code) { color: var(--ink) }
-.faq strong { font-weight: normal }
-.faq .document-footer { margin-top: 26px }
-@media (max-width: 760px) {
-  .faq dl { columns: 1; margin-top: 24px }
-  .faq dl > div { padding-left: 38px }
-}
-body:has(.faq) .document-nav { left: max(20px, calc((100vw - 1000px) / 2)) }
