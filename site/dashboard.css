@@ -65,38 +65,6 @@ h1 { margin: 0; font-size: clamp(28px, 4vw, 40px); font-weight: 400; letter-spac
 }
 #refresh:hover, .range button:not(.on):hover { color: var(--ink) }
 
-/* Key form */
-#key-form {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-  margin: 0 0 24px;
-  padding: 14px 16px;
-  border: 1px solid var(--rule);
-  border-radius: 10px;
-  background: var(--panel);
-  font-size: 15px;
-}
-#key-form[hidden] { display: none }
-#key-form input {
-  flex: 1 1 220px;
-  padding: 8px 10px;
-  border: 1px solid var(--rule);
-  border-radius: 6px;
-  background: var(--paper);
-  font: inherit;
-}
-#key-form button {
-  padding: 8px 16px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--ink);
-  color: var(--paper);
-  font: inherit;
-  cursor: pointer;
-}
-
 /* Cards */
 .cards {
   display: grid;

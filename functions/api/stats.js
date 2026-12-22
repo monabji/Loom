@@ -1,14 +1,8 @@
 // Aggregated statistics for the analytics dashboard.
+// Access to this route is enforced by functions/_middleware.js.
 export async function onRequestGet({ request, env }) {
   const url = new URL(request.url);
   const headers = { 'content-type': 'application/json', 'cache-control': 'no-store' };
-
-  if (env.DASHBOARD_KEY) {
-    const key = url.searchParams.get('key') || request.headers.get('x-dashboard-key');
-    if (key !== env.DASHBOARD_KEY) {
-      return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401, headers });
-    }
-  }
 
   const days = Math.min(Math.max(Number.parseInt(url.searchParams.get('days'), 10) || 30, 1), 365);
   const since = new Date(Date.now() - days * 86400000).toISOString();

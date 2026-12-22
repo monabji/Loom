@@ -42,8 +42,14 @@ Create or update the table with:
 npx wrangler d1 execute loom-analytics --remote --file=./site/analytics-schema.sql
 ```
 
-To require a key for the dashboard and stats API, set a `DASHBOARD_KEY` variable or secret on
-the Pages project; the dashboard asks for it once and remembers it locally.
+The dashboard and `/api/stats` are protected by HTTP Basic auth when a `DASHBOARD_KEY` secret
+is set on the Pages project (any username, the key as the password). Set or rotate it with:
+
+```sh
+npx wrangler pages secret put DASHBOARD_KEY --project-name loom-latex
+```
+
+Without the secret, the dashboard and stats API are public.
 
 The desktop screenshots were captured from Loom's actual workspace in each of its six themes in
 both light and dark mode. The sample paper is typeset in a two-column IEEE style, with a Kalman

@@ -13,32 +13,22 @@ function esc(value) {
   return String(value).replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
 }
 
-function savedKey() {
-  try {
-    return localStorage.getItem('loom-dashboard-key') || '';
-  } catch {
-    return '';
-  }
-}
-
 async function load() {
-  const key = savedKey();
   let response;
   try {
-    response = await fetch(`/api/stats?days=${state.days}` + (key ? `&key=${encodeURIComponent(key)}` : ''));
+    response = await fetch(`/api/stats?days=${state.days}`);
   } catch {
     $('#chart').innerHTML = '<p class="empty">Network error. Try again.</p>';
     return;
   }
   if (response.status === 401) {
-    $('#key-form').hidden = false;
+    $('#chart').innerHTML = '<p class="empty">Not authorized. Reload the page and sign in.</p>';
     return;
   }
   if (!response.ok) {
     $('#chart').innerHTML = '<p class="empty">Could not load statistics.</p>';
     return;
   }
-  $('#key-form').hidden = true;
   state.data = await response.json();
   render();
 }
@@ -151,15 +141,6 @@ document.querySelectorAll('.range button').forEach((button) => {
 });
 
 $('#refresh').addEventListener('click', load);
-
-$('#key-form').addEventListener('submit', (event) => {
-  event.preventDefault();
-  const value = $('#key').value.trim();
-  try {
-    localStorage.setItem('loom-dashboard-key', value);
-  } catch {}
-  load();
-});
 
 load();
 setInterval(load, 60000);
